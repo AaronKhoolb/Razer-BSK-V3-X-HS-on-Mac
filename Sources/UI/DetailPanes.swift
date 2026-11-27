@@ -592,7 +592,12 @@ struct ButtonsPane: View {
     private var mappingActions: [MouseButton: ButtonAction] {
         var out: [MouseButton: ButtonAction] = [:]
         for b in MouseButton.allCases {
-            out[b] = layer == .hypershift ? draft.buttons.hypershiftAction(for: b) : draft.buttons.action(for: b)
+            if layer == .hypershift {
+                // The button holding the layer reads as Hypershift there.
+                out[b] = draft.buttons.activatesHypershift(b) ? .hypershiftKey : draft.buttons.hypershiftAction(for: b)
+            } else {
+                out[b] = draft.buttons.action(for: b)
+            }
         }
         return out
     }
@@ -603,7 +608,7 @@ struct ButtonsPane: View {
     private func alignLabelColumns() {
         // Operates on the in-flight editing copy so the change lands only if
         // the user then clicks Done.
-        let leftSide: Set<MouseButton> = [.leftClick, .scrollClick, .mouseButton5, .mouseButton4]
+        let leftSide: Set<MouseButton> = [.leftClick, .scrollClick, .hypershift, .mouseButton5, .mouseButton4]
         let rightSide: Set<MouseButton> = [.rightClick, .scrollUp, .scrollDown, .dpiCycle]
 
         func averageX(_ buttons: Set<MouseButton>, fallback: Double) -> Double {

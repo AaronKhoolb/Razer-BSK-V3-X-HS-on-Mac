@@ -42,11 +42,14 @@ struct MouseDiagram: View {
     private let layouts: [MouseButton: AnchorLayout] = [
         //           ── LEFT flank ──
         .leftClick:   AnchorLayout(anchor: CGPoint(x: 0.4150, y: 0.1340),
-                                   callout: CGPoint(x: -0.1961, y: 0.05), onLeft: true),
+                                   callout: CGPoint(x: -0.1961, y: 0.00), onLeft: true),
         .scrollClick: AnchorLayout(anchor: CGPoint(x: 0.5433, y: 0.2642),
-                                   callout: CGPoint(x: -0.1961, y: 0.28),  onLeft: true),
+                                   callout: CGPoint(x: -0.1961, y: 0.20),  onLeft: true),
+        // Small side button above Mouse Button 5.
+        .hypershift:  AnchorLayout(anchor: CGPoint(x: 0.2600, y: 0.3550),
+                                   callout: CGPoint(x: -0.1961, y: 0.40),  onLeft: true),
         .mouseButton5:AnchorLayout(anchor: CGPoint(x: 0.2892, y: 0.4541),
-                                   callout: CGPoint(x: -0.1961, y: 0.55),  onLeft: true),
+                                   callout: CGPoint(x: -0.1961, y: 0.61),  onLeft: true),
         .mouseButton4:AnchorLayout(anchor: CGPoint(x: 0.3224, y: 0.6212),
                                    callout: CGPoint(x: -0.1961, y: 0.85),  onLeft: true),
         //           ── RIGHT flank ──

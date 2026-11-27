@@ -21,13 +21,20 @@ enum FirmwareBindings {
         (.rightClick, .right), (.scrollClick, .middle),
         (.scrollUp, .scrollUp), (.scrollDown, .scrollDown),
         (.mouseButton4, .button4), (.mouseButton5, .button5),
-        (.dpiCycle, .dpi),
+        (.dpiCycle, .dpi), (.hypershift, .hypershift),
+    ]
+
+    /// Buttons with no factory macOS event. When their action is app-only,
+    /// the firmware is told to emit a key no Mac keyboard has (F20 / F19)
+    /// and the event tap matches it.
+    static let hostTriggerKeys: [MouseButton: (usage: UInt8, keyCode: Int)] = [
+        .dpiCycle: (0x6F, kVK_F20),
+        .hypershift: (0x6E, kVK_F19),
     ]
 
     /// Key the DPI button emits when its action is app-only (launch, type
     /// text, …): F20, which no Mac keyboard has. The event tap matches it.
-    static let dpiHostTriggerUsage: UInt8 = 0x6F
-    static let dpiHostTrigger = KeyTrigger(keyCode: UInt16(kVK_F20), modsRaw: 0)
+
 
     struct Entry: Equatable {
         let button: MouseButton
@@ -55,8 +62,11 @@ enum FirmwareBindings {
             let turbo = isWheel ? .disabled : m.hypershiftTurbo(for: b)
             // The button that activates Hypershift must stay Hypershift on
             // its own layer too, or releasing it would never switch back.
-            let action = m.action(for: b) == .hypershiftKey ? .hypershiftKey : m.hypershiftAction(for: b)
-            let fw = action == .passthrough ? hypershiftDefault(id) : (binding(for: action, turbo: turbo) ?? hypershiftDefault(id))
+            let action: ButtonAction = m.activatesHypershift(b) ? .hypershiftKey : m.hypershiftAction(for: b)
+            let fw: Razer.FnBinding
+            if action == .passthrough { fw = hypershiftDefault(id) }
+            else if action == .hypershiftKey && b == .hypershift { fw = Razer.defaultBinding(for: id) }
+            else { fw = binding(for: action, turbo: turbo) ?? hypershiftDefault(id) }
             return Entry(button: b, id: id, layer: .hypershift, binding: fw, firmwareOwned: action != .passthrough)
         }
     }
@@ -74,7 +84,9 @@ enum FirmwareBindings {
 
     static func normalPlan(_ m: ButtonMappings) -> [Entry] {
         buttons.map { (b, id) in
-            let action = m.action(for: b)
+            // "Razer Hypershift" on the Hypershift button is its factory state.
+            let raw = m.action(for: b)
+            let action: ButtonAction = (b == .hypershift && raw == .hypershiftKey) ? .passthrough : raw
             let isWheel = (b == .scrollUp || b == .scrollDown)
             // Turbo on a wheel tick has no release edge; the host ignores it
             // too, so keep the two paths identical.
@@ -85,9 +97,9 @@ enum FirmwareBindings {
             if let fw = binding(for: action, turbo: turbo) {
                 return Entry(button: b, id: id, binding: fw, firmwareOwned: true)
             }
-            if b == .dpiCycle {
-                return Entry(button: b, id: id, binding: .key(usage: dpiHostTriggerUsage),
-                             firmwareOwned: false, hostTrigger: dpiHostTrigger)
+            if let t = hostTriggerKeys[b] {
+                return Entry(button: b, id: id, binding: .key(usage: t.usage), firmwareOwned: false,
+                             hostTrigger: KeyTrigger(keyCode: UInt16(t.keyCode), modsRaw: 0))
             }
             return Entry(button: b, id: id, binding: Razer.defaultBinding(for: id), firmwareOwned: false)
         }

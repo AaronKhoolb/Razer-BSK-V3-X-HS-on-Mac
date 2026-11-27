@@ -8,6 +8,9 @@ enum MouseButton: String, CaseIterable, Identifiable {
     case scrollClick, scrollUp, scrollDown
     case mouseButton4, mouseButton5
     case dpiCycle
+    /// Small side button above Mouse Button 5. Factory function: Razer
+    /// Hypershift (hold to switch layers). Emits no macOS event by default.
+    case hypershift
 
     var id: String { rawValue }
 
@@ -23,6 +26,7 @@ enum MouseButton: String, CaseIterable, Identifiable {
         case .mouseButton4: return "Mouse Button 4"
         case .mouseButton5: return "Mouse Button 5"
         case .dpiCycle:     return "Cycle Up Sensitivity Stages"
+        case .hypershift:   return "Razer Hypershift"
         }
     }
 

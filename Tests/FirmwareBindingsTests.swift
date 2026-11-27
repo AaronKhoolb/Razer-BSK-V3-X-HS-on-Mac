@@ -88,7 +88,7 @@ final class FirmwareBindingsTests: XCTestCase {
         m.dpiCycle = .typeText("hi")
         plan = Dictionary(uniqueKeysWithValues: FirmwareBindings.normalPlan(m).map { ($0.button, $0) })
         XCTAssertEqual(plan[.dpiCycle]?.binding, .key(usage: 0x6F), "F20 so the app can see the press")
-        XCTAssertEqual(plan[.dpiCycle]?.hostTrigger, FirmwareBindings.dpiHostTrigger)
+        XCTAssertEqual(plan[.dpiCycle]?.hostTrigger, KeyTrigger(keyCode: UInt16(kVK_F20), modsRaw: 0))
     }
 
     func testLegacyButtonsDecodeWithoutDPI() throws {
@@ -129,5 +129,22 @@ final class FirmwareBindingsTests: XCTestCase {
         let normal = Dictionary(uniqueKeysWithValues: FirmwareBindings.normalPlan(m).map { ($0.button, $0) })
         XCTAssertEqual(normal[.mouseButton4]?.binding, Razer.FnBinding(fn: .hypershiftKey, data: [0x01]))
         XCTAssertFalse(FirmwareBindings.hypershiftSupports(.typeText("x")))
+    }
+
+    func testHypershiftButtonFactoryState() {
+        // Mouse reads 01 39 00 0C 01 00 for the factory Hypershift button.
+        var m = ButtonMappings()
+        let n = FirmwareBindings.normalPlan(m).first { $0.button == .hypershift }!
+        XCTAssertEqual(n.binding, Razer.FnBinding(fn: .hypershiftKey, data: [0x00]))
+        XCTAssertFalse(n.firmwareOwned)
+        let h = FirmwareBindings.hypershiftPlan(m).first { $0.button == .hypershift }!
+        XCTAssertEqual(h.binding, n.binding, "stays Hypershift on its own layer")
+        // Choosing "Razer Hypershift" for it again is the same factory state.
+        m.hypershiftButton = .hypershiftKey
+        XCTAssertEqual(FirmwareBindings.normalPlan(m).first { $0.button == .hypershift }!.binding, n.binding)
+        // Remapped to a key → Hypershift layer no longer has an activator there.
+        m.hypershiftButton = .keyStroke(KeyCombo(keyCode: UInt16(kVK_ANSI_Q), mods: [], label: "Q"))
+        XCTAssertEqual(FirmwareBindings.normalPlan(m).first { $0.button == .hypershift }!.binding, .key(usage: 0x14))
+        XCTAssertFalse(m.activatesHypershift(.hypershift))
     }
 }

@@ -272,6 +272,8 @@ struct ButtonMappings: Codable, Equatable {
     /// The DPI button under the wheel. It never emits a macOS event in its
     /// factory state, so it only works through the on-board binding.
     var dpiCycle:     ButtonAction = .passthrough
+    /// The Hypershift side button. `.passthrough` = its factory function.
+    var hypershiftButton: ButtonAction = .passthrough
 
     /// Hypershift layer: what each button does while the Hypershift button
     /// is held. Firmware-only (the mouse switches layers itself), so only
@@ -281,6 +283,12 @@ struct ButtonMappings: Codable, Equatable {
     var hypershiftTurbo: [String: TurboSettings] = [:]
 
     func hypershiftAction(for b: MouseButton) -> ButtonAction { hypershift[b.rawValue] ?? .passthrough }
+
+    /// Buttons that switch the mouse to its Hypershift layer while held.
+    func activatesHypershift(_ b: MouseButton) -> Bool {
+        let a = action(for: b)
+        return a == .hypershiftKey || (b == .hypershift && a == .passthrough)
+    }
     mutating func setHypershift(_ a: ButtonAction, for b: MouseButton) {
         if a == .passthrough { hypershift.removeValue(forKey: b.rawValue) } else { hypershift[b.rawValue] = a }
     }
@@ -307,6 +315,7 @@ struct ButtonMappings: Codable, Equatable {
         case .mouseButton4: return mouseButton4
         case .mouseButton5: return mouseButton5
         case .dpiCycle:     return dpiCycle
+        case .hypershift:   return hypershiftButton
         case .leftClick:    return .passthrough
         }
     }
@@ -314,6 +323,7 @@ struct ButtonMappings: Codable, Equatable {
         switch b {
         case .leftClick:    break             // locked
         case .dpiCycle:     dpiCycle = a
+        case .hypershift:   hypershiftButton = a
         case .rightClick:   rightClick = a
         case .scrollClick:  scrollClick = a
         case .scrollUp:     scrollUp = a
@@ -349,7 +359,7 @@ struct ButtonMappings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case leftClick, rightClick, scrollClick, scrollUp, scrollDown
-        case mouseButton4, mouseButton5, dpiCycle, triggers, turbo
+        case mouseButton4, mouseButton5, dpiCycle, hypershiftButton, triggers, turbo
         case hypershift, hypershiftTurbo
     }
 
@@ -366,6 +376,7 @@ struct ButtonMappings: Codable, Equatable {
         mouseButton4 = try a(.mouseButton4)
         mouseButton5 = try a(.mouseButton5)
         dpiCycle     = try a(.dpiCycle)
+        hypershiftButton = try a(.hypershiftButton)
         triggers = try c.decodeIfPresent([String: KeyTrigger].self, forKey: .triggers) ?? [:]
         turbo    = try c.decodeIfPresent([String: TurboSettings].self, forKey: .turbo) ?? [:]
         hypershift = try c.decodeIfPresent([String: ButtonAction].self, forKey: .hypershift) ?? [:]
