@@ -8,6 +8,9 @@ private enum PickerCategory: String, CaseIterable, Identifiable {
     case defaultAction, aiLauncher, keyboard, modifierKeys, mouse, sensitivity
     case multimedia, launch, macShortcuts, textFunction, disable
     var id: String { rawValue }
+    /// Categories the firmware can perform (Hypershift layer).
+    static let hypershiftCases: [PickerCategory] = [.defaultAction, .keyboard, .modifierKeys, .mouse,
+                                                    .sensitivity, .multimedia, .macShortcuts, .disable]
     var label: String {
         switch self {
         case .defaultAction: return "Default"
@@ -57,6 +60,7 @@ private enum PickerCategory: String, CaseIterable, Identifiable {
 
 struct RemapPicker: View {
     let button: MouseButton
+    var layer: Razer.ButtonLayer = .normal
     @Binding var draft: AppSettings
     let onClose: () -> Void
 
@@ -70,10 +74,22 @@ struct RemapPicker: View {
     /// Drives the "Learn" button for firmware-remapped side buttons.
     @StateObject private var triggerCapture = KeyTriggerCapture()
 
+    private var isHypershift: Bool { layer == .hypershift }
+
     private var current: ButtonAction {
-        draft.buttons.action(for: button)
+        isHypershift ? draft.buttons.hypershiftAction(for: button) : draft.buttons.action(for: button)
     }
+    @State private var unsupportedNote = false
     private func commit(_ a: ButtonAction) {
+        if isHypershift {
+            // The mouse switches layers itself, so the Hypershift layer can
+            // only hold what the firmware can perform.
+            guard FirmwareBindings.hypershiftSupports(a) else { unsupportedNote = true; return }
+            draft.buttons.setHypershift(a, for: button)
+            SettingsStore.shared.updateActive { $0 = draft }
+            onClose()
+            return
+        }
         draft.buttons.set(a, for: button)
         ButtonMap.shared.apply(draft.buttons)
         SettingsStore.shared.updateActive { $0 = draft }
@@ -85,7 +101,8 @@ struct RemapPicker: View {
             header
             Divider()
             HStack(spacing: 0) {
-                CategoryList(selection: $selectedCategory)
+                CategoryList(selection: $selectedCategory,
+                             categories: isHypershift ? PickerCategory.hypershiftCases : PickerCategory.allCases)
                     .frame(width: 180)
                 Divider().opacity(0.35)
                 ScrollView {
@@ -101,7 +118,7 @@ struct RemapPicker: View {
             // are one-shot (no "up" event to stop a repeating timer), so
             // a turbo timer would run forever. ButtonMap ignores turbo on
             // scroll actions too; hiding the toggle keeps the UI honest.
-            if current != .passthrough && current != .disabled
+            if current != .passthrough && current != .disabled && current != .hypershiftKey
                && button != .scrollUp && button != .scrollDown {
                 Divider()
                 turboFooter
@@ -109,7 +126,13 @@ struct RemapPicker: View {
             }
             // Firmware-remap footer. Only meaningful for the two side
             // buttons — they're the ones Synapse remaps to keystrokes.
-            if button == .mouseButton4 || button == .mouseButton5 {
+            if isHypershift && unsupportedNote {
+                Divider()
+                Text("This action needs the app, so it can't go on the Hypershift layer.")
+                    .font(.system(size: 11)).foregroundStyle(.orange)
+                    .padding(.horizontal, 20).padding(.vertical, 8)
+            }
+            if !isHypershift && (button == .mouseButton4 || button == .mouseButton5) {
                 Divider()
                 firmwareTriggerFooter
                     .padding(.horizontal, 20).padding(.vertical, 12)
@@ -189,7 +212,7 @@ struct RemapPicker: View {
     // MARK: - Turbo footer
 
     private var turbo: TurboSettings {
-        draft.buttons.turbo(for: button)
+        isHypershift ? draft.buttons.hypershiftTurbo(for: button) : draft.buttons.turbo(for: button)
     }
 
     private var turboFooter: some View {
@@ -268,6 +291,11 @@ struct RemapPicker: View {
     }
 
     private func setTurbo(_ t: TurboSettings) {
+        if isHypershift {
+            draft.buttons.setHypershiftTurbo(t, for: button)
+            SettingsStore.shared.updateActive { $0 = draft }
+            return
+        }
         draft.buttons.setTurbo(t, for: button)
         ButtonMap.shared.apply(draft.buttons)
         SettingsStore.shared.updateActive { $0 = draft }
@@ -279,7 +307,7 @@ struct RemapPicker: View {
         case .disabled:        return .disable
         case .keyStroke:       return .keyboard
         case .modifierKeys:    return .modifierKeys
-        case .mouseClick, .syntheticMouse: return .mouse
+        case .mouseClick, .syntheticMouse, .hypershiftKey: return .mouse
         case .sensitivity:     return .sensitivity
         case .multimedia:      return .multimedia
         case .launch:          return .launch
@@ -760,6 +788,11 @@ struct RemapPicker: View {
                     chip(LocalizedStringKey(m.label), selected: current == .mouseClick(m)) { commit(.mouseClick(m)) }
                 }
             }
+            if !isHypershift {
+                Text("Razer Hypershift").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 8)
+                bigRow("Razer Hypershift", desc: "Hold this button to switch the other buttons to their Hypershift layer.",
+                       isSelected: current == .hypershiftKey) { commit(.hypershiftKey) }
+            }
             Text("Extended actions").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 8)
             LazyVGrid(columns: cols, alignment: .leading, spacing: 6) {
                 ForEach(SyntheticMouse.allCases, id: \.self) { s in
@@ -903,8 +936,9 @@ struct RemapPicker: View {
 
 private struct CategoryList: View {
     @Binding var selection: PickerCategory
+    var categories: [PickerCategory] = PickerCategory.allCases
     var body: some View {
-        List(PickerCategory.allCases, selection: $selection) { c in
+        List(categories, selection: $selection) { c in
             Label(c.label, systemImage: c.symbol)
                 .font(.system(size: 13))
                 .tag(c)

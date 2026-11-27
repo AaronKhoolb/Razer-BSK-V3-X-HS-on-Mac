@@ -442,3 +442,11 @@
 "Show in menu bar" = "在菜单栏中显示";
 "Show battery percentage" = "显示电池百分比";
 "When hidden, open BSK V3 X HS again from Finder or Spotlight to access this panel." = "隐藏后，可从访达或聚焦搜索再次打开 BSK V3 X HS 来访问此面板。";
+
+/* ─── Hypershift layer ────────────────────────────────────────── */
+"Standard" = "标准";
+"Hypershift" = "Hypershift";
+"Razer Hypershift" = "Razer Hypershift";
+"Hold this button to switch the other buttons to their Hypershift layer." = "按住此键时，其他按键切换到 Hypershift 层。";
+"Hypershift: what each button does while a button set to Razer Hypershift is held." = "Hypershift：按住设为 Razer Hypershift 的按键时，各按键的功能。";
+"This action needs the app, so it can't go on the Hypershift layer." = "此动作需要由 App 执行，不能放在 Hypershift 层。";

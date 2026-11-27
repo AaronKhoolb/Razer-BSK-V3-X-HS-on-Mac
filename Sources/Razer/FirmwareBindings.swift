@@ -32,6 +32,7 @@ enum FirmwareBindings {
     struct Entry: Equatable {
         let button: MouseButton
         let id: Razer.ButtonID
+        var layer: Razer.ButtonLayer = .normal
         let binding: Razer.FnBinding
         /// True when firmware performs a non-default action, so the event tap
         /// must leave this button alone.
@@ -41,7 +42,37 @@ enum FirmwareBindings {
         var hostTrigger: KeyTrigger? = nil
     }
 
+    /// Both layers, normal first.
     static func plan(_ m: ButtonMappings) -> [Entry] {
+        normalPlan(m) + hypershiftPlan(m)
+    }
+
+    /// Hypershift slots are firmware-only. Unset or not firmware-expressible
+    /// → Off, which is what Synapse writes for an empty Hypershift slot.
+    static func hypershiftPlan(_ m: ButtonMappings) -> [Entry] {
+        buttons.map { (b, id) in
+            let isWheel = (b == .scrollUp || b == .scrollDown)
+            let turbo = isWheel ? .disabled : m.hypershiftTurbo(for: b)
+            // The button that activates Hypershift must stay Hypershift on
+            // its own layer too, or releasing it would never switch back.
+            let action = m.action(for: b) == .hypershiftKey ? .hypershiftKey : m.hypershiftAction(for: b)
+            let fw = action == .passthrough ? hypershiftDefault(id) : (binding(for: action, turbo: turbo) ?? hypershiftDefault(id))
+            return Entry(button: b, id: id, layer: .hypershift, binding: fw, firmwareOwned: action != .passthrough)
+        }
+    }
+
+    /// Synapse's empty Hypershift slot: side buttons Off, every other button
+    /// keeps its factory function (what the mouse ships with on that layer).
+    static func hypershiftDefault(_ id: Razer.ButtonID) -> Razer.FnBinding {
+        (id == .button4 || id == .button5) ? .off : Razer.defaultBinding(for: id)
+    }
+
+    /// Whether the Hypershift layer can hold `action` (no host fallback there).
+    static func hypershiftSupports(_ action: ButtonAction) -> Bool {
+        action == .passthrough || binding(for: action, turbo: .disabled) != nil
+    }
+
+    static func normalPlan(_ m: ButtonMappings) -> [Entry] {
         buttons.map { (b, id) in
             let action = m.action(for: b)
             let isWheel = (b == .scrollUp || b == .scrollDown)
@@ -104,6 +135,9 @@ enum FirmwareBindings {
             case .previousStage:  return .dpiCycleDown
             case .specificStage:  return nil
             }
+        case .hypershiftKey:
+            // Synapse's ModeButtonkey payload.
+            return Razer.FnBinding(fn: .hypershiftKey, data: [0x01])
         case .launch, .typeText:
             return nil
         }

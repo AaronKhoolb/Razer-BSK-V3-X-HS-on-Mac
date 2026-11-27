@@ -581,6 +581,7 @@ struct ButtonsPane: View {
     @Binding var draft: AppSettings
     @ObservedObject private var buttonMap = ButtonMap.shared
     @State private var selected: MouseButton? = nil
+    @State private var layer: Razer.ButtonLayer = .normal
     @State private var editingHotspots: Bool = false
     // Working copy of the diagram positions while editing — commits back to
     // `draft` only when the user clicks Done, so we don't fire auto-apply /
@@ -591,7 +592,7 @@ struct ButtonsPane: View {
     private var mappingActions: [MouseButton: ButtonAction] {
         var out: [MouseButton: ButtonAction] = [:]
         for b in MouseButton.allCases {
-            out[b] = draft.buttons.action(for: b)
+            out[b] = layer == .hypershift ? draft.buttons.hypershiftAction(for: b) : draft.buttons.action(for: b)
         }
         return out
     }
@@ -636,6 +637,17 @@ struct ButtonsPane: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                if !editingHotspots {
+                    // Same switch Synapse has under the mouse picture.
+                    Picker("", selection: $layer) {
+                        Text("Standard").tag(Razer.ButtonLayer.normal)
+                        Text("Hypershift").tag(Razer.ButtonLayer.hypershift)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 200)
+                    .help(LocalizedStringKey("Hypershift: what each button does while a button set to Razer Hypershift is held."))
+                }
                 if editingHotspots {
                     Button("Align labels") { alignLabelColumns() }
                         .buttonStyle(.plain)
@@ -693,7 +705,7 @@ struct ButtonsPane: View {
             .frame(minHeight: 360, maxHeight: 420)
         }
         .sheet(item: $selected) { btn in
-            RemapPicker(button: btn, draft: $draft) { selected = nil }
+            RemapPicker(button: btn, layer: layer, draft: $draft) { selected = nil }
         }
     }
 }

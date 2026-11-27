@@ -696,11 +696,10 @@ final class DeviceController: ObservableObject {
             // binding; the rest goes through the event tap until the next
             // dongle connection syncs them.
             if firmwareBindingsRead {
-                let owned = FirmwareBindings.plan(settings.buttons)
-                    .filter { $0.firmwareOwned && firmwareBindingsOnMouse[$0.button] == $0.binding }
-                    .map(\.button)
-                let triggers = FirmwareBindings.plan(settings.buttons)
-                    .filter { firmwareBindingsOnMouse[$0.button] == $0.binding }
+                let onMouse = FirmwareBindings.normalPlan(settings.buttons)
+                    .filter { firmwareBindingsOnMouse[SlotKey(button: $0.button, layer: .normal)] == $0.binding }
+                let owned = onMouse.filter(\.firmwareOwned).map(\.button)
+                let triggers = onMouse
                 ButtonMap.shared.setFirmwareOwned(Set(owned), triggers: hostTriggers(triggers))
             }
             return
@@ -1499,7 +1498,8 @@ final class DeviceController: ObservableObject {
     /// What we know each remappable button is bound to in the mouse's
     /// on-board profile. Filled by reading the mouse once per connection,
     /// then kept in step with every write so later syncs only send diffs.
-    private var firmwareBindingsOnMouse: [MouseButton: Razer.FnBinding] = [:]
+    private struct SlotKey: Hashable { let button: MouseButton; let layer: Razer.ButtonLayer }
+    private var firmwareBindingsOnMouse: [SlotKey: Razer.FnBinding] = [:]
     private var firmwareBindingsRead = false
 
     /// Push the button map into the mouse (Synapse's approach): actions the
@@ -1516,19 +1516,19 @@ final class DeviceController: ObservableObject {
         do {
             if !firmwareBindingsRead {
                 for e in plan {
-                    if let cur = try await service.buttonBinding(e.id, profile: profile) {
-                        firmwareBindingsOnMouse[e.button] = cur
+                    if let cur = try await service.buttonBinding(e.id, layer: e.layer, profile: profile) {
+                        firmwareBindingsOnMouse[SlotKey(button: e.button, layer: e.layer)] = cur
                     }
                 }
                 firmwareBindingsRead = true
             }
             var wrote = 0
-            for e in plan where firmwareBindingsOnMouse[e.button] != e.binding {
-                try await service.setButtonBinding(e.id, e.binding, profile: profile)
-                firmwareBindingsOnMouse[e.button] = e.binding
+            for e in plan where firmwareBindingsOnMouse[SlotKey(button: e.button, layer: e.layer)] != e.binding {
+                try await service.setButtonBinding(e.id, layer: e.layer, e.binding, profile: profile)
+                firmwareBindingsOnMouse[SlotKey(button: e.button, layer: e.layer)] = e.binding
                 wrote += 1
             }
-            let owned = Set(plan.filter(\.firmwareOwned).map(\.button))
+            let owned = Set(plan.filter { $0.layer == .normal && $0.firmwareOwned }.map(\.button))
             if wrote > 0 {
                 Log.info(.hid, "button bindings: wrote \(wrote) to mouse; firmware-owned=\(owned.map(\.rawValue).sorted())")
             }

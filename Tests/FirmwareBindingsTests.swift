@@ -62,7 +62,7 @@ final class FirmwareBindingsTests: XCTestCase {
         var m = ButtonMappings()
         m.mouseButton4 = .typeText("hi")
         m.mouseButton5 = .disabled
-        let plan = Dictionary(uniqueKeysWithValues: FirmwareBindings.plan(m).map { ($0.button, $0) })
+        let plan = Dictionary(uniqueKeysWithValues: FirmwareBindings.normalPlan(m).map { ($0.button, $0) })
         XCTAssertEqual(plan[.mouseButton4]?.binding, .button(.button4))
         XCTAssertEqual(plan[.mouseButton4]?.firmwareOwned, false)
         XCTAssertEqual(plan[.mouseButton5]?.binding, .off)
@@ -79,14 +79,14 @@ final class FirmwareBindingsTests: XCTestCase {
 
     func testDPIButtonDefaultsAndHostTrigger() {
         var m = ButtonMappings()
-        var plan = Dictionary(uniqueKeysWithValues: FirmwareBindings.plan(m).map { ($0.button, $0) })
+        var plan = Dictionary(uniqueKeysWithValues: FirmwareBindings.normalPlan(m).map { ($0.button, $0) })
         XCTAssertEqual(plan[.dpiCycle]?.binding, .dpiCycleUp, "factory DPI cycle")
         m.dpiCycle = .keyStroke(KeyCombo(keyCode: UInt16(kVK_ANSI_B), mods: [], label: "B"))
-        plan = Dictionary(uniqueKeysWithValues: FirmwareBindings.plan(m).map { ($0.button, $0) })
+        plan = Dictionary(uniqueKeysWithValues: FirmwareBindings.normalPlan(m).map { ($0.button, $0) })
         XCTAssertEqual(plan[.dpiCycle]?.binding, .key(usage: 0x05))
         XCTAssertEqual(plan[.dpiCycle]?.firmwareOwned, true)
         m.dpiCycle = .typeText("hi")
-        plan = Dictionary(uniqueKeysWithValues: FirmwareBindings.plan(m).map { ($0.button, $0) })
+        plan = Dictionary(uniqueKeysWithValues: FirmwareBindings.normalPlan(m).map { ($0.button, $0) })
         XCTAssertEqual(plan[.dpiCycle]?.binding, .key(usage: 0x6F), "F20 so the app can see the press")
         XCTAssertEqual(plan[.dpiCycle]?.hostTrigger, FirmwareBindings.dpiHostTrigger)
     }
@@ -110,5 +110,24 @@ final class FirmwareBindingsTests: XCTestCase {
                              0x04, 0x19, 0x00, 0x19, 0x00, 0x00, 0x00]
         XCTAssertEqual(f[5], 0x26)
         XCTAssertEqual(Array(f[8..<(8 + want.count)]), want)
+    }
+
+    func testHypershiftLayerMatchesSynapseCapture() {
+        var m = ButtonMappings()
+        m.mouseButton4 = .hypershiftKey
+        // Synapse: Hypershift btn5 = Shift+Z → [01 05 01 02 02 02 1D]
+        m.setHypershift(.keyStroke(KeyCombo(keyCode: UInt16(kVK_ANSI_Z), mods: [.shift], label: "⇧Z")), for: .mouseButton5)
+        let hs = Dictionary(uniqueKeysWithValues: FirmwareBindings.hypershiftPlan(m).map { ($0.button, $0) })
+        let f = Razer.buttonAssignmentWrite(button: .button5, layer: .hypershift, binding: hs[.mouseButton5]!.binding)
+        XCTAssertEqual(Array(f[8..<15]), [0x01, 0x05, 0x01, 0x02, 0x02, 0x02, 0x1D])
+        XCTAssertEqual(hs[.rightClick]?.binding, .button(.right), "unset slot keeps the factory function")
+        var m2 = ButtonMappings(); m2.mouseButton4 = .passthrough
+        XCTAssertEqual(FirmwareBindings.hypershiftPlan(m2).first { $0.button == .mouseButton5 }?.binding, .off,
+                       "unset side-button slot is Off, like Synapse")
+        XCTAssertEqual(hs[.mouseButton4]?.binding, Razer.FnBinding(fn: .hypershiftKey, data: [0x01]),
+                       "Hypershift key stays Hypershift on its own layer")
+        let normal = Dictionary(uniqueKeysWithValues: FirmwareBindings.normalPlan(m).map { ($0.button, $0) })
+        XCTAssertEqual(normal[.mouseButton4]?.binding, Razer.FnBinding(fn: .hypershiftKey, data: [0x01]))
+        XCTAssertFalse(FirmwareBindings.hypershiftSupports(.typeText("x")))
     }
 }

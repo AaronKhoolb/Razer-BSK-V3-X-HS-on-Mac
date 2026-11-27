@@ -171,6 +171,8 @@ enum ButtonAction: Codable, Equatable {
     /// Each modifier carries its side, so "left Control" and "right Control"
     /// are distinct bindings — see `SidedModifier`.
     case modifierKeys([SidedModifier], ModifierFireMode)
+    /// Hold to switch the mouse to its Hypershift layer (firmware only).
+    case hypershiftKey
 
     var label: String {
         switch self {
@@ -183,6 +185,7 @@ enum ButtonAction: Codable, Equatable {
         case .sensitivity(let s):     return s.label
         case .launch(let t):          return "Launch: \(t.displayName)"
         case .typeText(let s):        return "Type: \"\(s.prefix(24))\(s.count > 24 ? "…" : "")\""
+        case .hypershiftKey:          return "Razer Hypershift"
         case .modifierKeys(let m, let mode):
             // "Tap %@" / "Hold %@" are the localized format keys.
             let fmt = String(localized: mode == .tap ? "Tap %@" : "Hold %@")
@@ -270,6 +273,22 @@ struct ButtonMappings: Codable, Equatable {
     /// factory state, so it only works through the on-board binding.
     var dpiCycle:     ButtonAction = .passthrough
 
+    /// Hypershift layer: what each button does while the Hypershift button
+    /// is held. Firmware-only (the mouse switches layers itself), so only
+    /// actions the firmware can perform are stored here. Keyed by
+    /// MouseButton.rawValue; absent = Off, which is Synapse's default.
+    var hypershift: [String: ButtonAction] = [:]
+    var hypershiftTurbo: [String: TurboSettings] = [:]
+
+    func hypershiftAction(for b: MouseButton) -> ButtonAction { hypershift[b.rawValue] ?? .passthrough }
+    mutating func setHypershift(_ a: ButtonAction, for b: MouseButton) {
+        if a == .passthrough { hypershift.removeValue(forKey: b.rawValue) } else { hypershift[b.rawValue] = a }
+    }
+    func hypershiftTurbo(for b: MouseButton) -> TurboSettings { hypershiftTurbo[b.rawValue] ?? .disabled }
+    mutating func setHypershiftTurbo(_ t: TurboSettings, for b: MouseButton) {
+        if t.enabled { hypershiftTurbo[b.rawValue] = t } else { hypershiftTurbo.removeValue(forKey: b.rawValue) }
+    }
+
     /// Keyboard triggers used when a button's HID output has been firmware-
     /// remapped to a key (e.g. Synapse set button 4 → fn+F5). Keyed by the
     /// MouseButton rawValue.
@@ -331,6 +350,7 @@ struct ButtonMappings: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case leftClick, rightClick, scrollClick, scrollUp, scrollDown
         case mouseButton4, mouseButton5, dpiCycle, triggers, turbo
+        case hypershift, hypershiftTurbo
     }
 
     // Every key is optional so profiles saved by older builds (no
@@ -348,6 +368,8 @@ struct ButtonMappings: Codable, Equatable {
         dpiCycle     = try a(.dpiCycle)
         triggers = try c.decodeIfPresent([String: KeyTrigger].self, forKey: .triggers) ?? [:]
         turbo    = try c.decodeIfPresent([String: TurboSettings].self, forKey: .turbo) ?? [:]
+        hypershift = try c.decodeIfPresent([String: ButtonAction].self, forKey: .hypershift) ?? [:]
+        hypershiftTurbo = try c.decodeIfPresent([String: TurboSettings].self, forKey: .hypershiftTurbo) ?? [:]
     }
 
     func virtualTrigger(for b: MouseButton) -> KeyTrigger? { triggers[b.rawValue] }
@@ -357,7 +379,7 @@ struct ButtonMappings: Codable, Equatable {
 }
 
 extension ButtonAction {
-    private enum Kind: String, Codable { case passthrough, disabled, keyStroke, mouseClick, syntheticMouse, multimedia, sensitivity, launch, typeText, modifier }
+    private enum Kind: String, Codable { case passthrough, disabled, keyStroke, mouseClick, syntheticMouse, multimedia, sensitivity, launch, typeText, modifier, hypershift }
     /// `mods` is legacy-only (decode path) — see the `.modifier` case in
     /// `init(from:)`. New saves write `sidedMods` + `fireMode` instead.
     private enum CodingKeys: String, CodingKey {
@@ -379,6 +401,7 @@ extension ButtonAction {
         case .sensitivity:    self = .sensitivity(try c.decode(SensitivityAction.self, forKey: .sens))
         case .launch:         self = .launch(try c.decode(LaunchTarget.self, forKey: .launch))
         case .typeText:       self = .typeText(try c.decode(String.self, forKey: .text))
+        case .hypershift:     self = .hypershiftKey
         case .modifier:
             // Current format first; fall back to the pre-sided payload.
             if let mods = try c.decodeIfPresent([SidedModifier].self, forKey: .sidedMods) {
@@ -413,6 +436,7 @@ extension ButtonAction {
         case .sensitivity(let s):     try c.encode(Kind.sensitivity, forKey: .kind); try c.encode(s, forKey: .sens)
         case .launch(let t):          try c.encode(Kind.launch, forKey: .kind); try c.encode(t, forKey: .launch)
         case .typeText(let s):        try c.encode(Kind.typeText, forKey: .kind); try c.encode(s, forKey: .text)
+        case .hypershiftKey:          try c.encode(Kind.hypershift, forKey: .kind)
         case .modifierKeys(let m, let mode):
             try c.encode(Kind.modifier, forKey: .kind)
             try c.encode(canonicalOrder(m), forKey: .sidedMods)
@@ -1128,6 +1152,8 @@ final class ButtonMap: ObservableObject {
             fireSynthetic(s)
         case .typeText(let text):
             typeText(text)
+        case .hypershiftKey:
+            return                              // firmware-only; never fired by the app
         case .modifierKeys(let mods, let mode):
             switch mode {
             case .tap:
