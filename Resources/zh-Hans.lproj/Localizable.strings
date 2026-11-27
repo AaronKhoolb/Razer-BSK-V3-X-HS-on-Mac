@@ -198,8 +198,26 @@
 "Modifiers" = "修饰键";
 "Key" = "按键";
 "Hold %@" = "按住 %@";
-"Pick modifiers, or modifiers + a key" = "选择修饰键，或修饰键 + 一个按键";
+"Pick a key, optionally with modifiers" = "选择一个按键，可搭配修饰键";
+"To bind a modifier on its own, use Modifier Keys." = "想单独绑定修饰键，请用「修饰键」分类。";
 "Clear" = "清除";
+/* Modifier Keys pane: bare modifier bindings, with side and tap/hold. */
+"Modifier Keys" = "修饰键";
+"Send a modifier key on its own — left or right." = "单独发送一个修饰键，可选左右。";
+"Output" = "输出";
+"Pick one or more modifier keys" = "选择一个或多个修饰键";
+"Keys" = "按键";
+"Mode" = "模式";
+"Tap" = "单点";
+"Hold" = "按住";
+"Tap %@" = "单点 %@";
+"Sends one press-and-release per click." = "每次按下发送一次完整的按下 + 松开。";
+"Stays held while the mouse button is down — for ⌘-drag and similar." = "按住鼠标按键期间保持按下，适合 ⌘-拖拽这类操作。";
+"Left" = "左";
+"Right" = "右";
+/* Control / Option / Shift / Command stay English on purpose — that's what
+   the physical keycaps say. No entries needed: lookup falls back to the key. */
+"Left and right are told apart by apps reading the normal keyboard event stream. A game reading the device directly sees only \"Control\", not which side." = "读取常规键盘事件流的程序能区分左右；直接读取设备的游戏只会看到「Control」，分不出是哪一侧。";
 /* Mouse-action pane: section headers over the button grid. */
 "Mouse buttons" = "鼠标按键";
 "Extended actions" = "扩展动作";

@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 // ─── Remap picker sheet — Synapse-style two-pane categorized nav ─────
 
 private enum PickerCategory: String, CaseIterable, Identifiable {
-    case defaultAction, aiLauncher, keyboard, mouse, sensitivity
+    case defaultAction, aiLauncher, keyboard, modifierKeys, mouse, sensitivity
     case multimedia, launch, macShortcuts, textFunction, disable
     var id: String { rawValue }
     var label: String {
@@ -13,6 +13,7 @@ private enum PickerCategory: String, CaseIterable, Identifiable {
         case .defaultAction: return "Default"
         case .aiLauncher:    return "AI Launcher"
         case .keyboard:      return "Keyboard"
+        case .modifierKeys:  return "Modifier Keys"
         case .mouse:         return "Mouse"
         case .sensitivity:   return "Sensitivity"
         case .multimedia:    return "Multimedia"
@@ -27,6 +28,7 @@ private enum PickerCategory: String, CaseIterable, Identifiable {
         case .defaultAction: return "arrow.uturn.backward"
         case .aiLauncher:    return "sparkles"
         case .keyboard:      return "keyboard"
+        case .modifierKeys:  return "control"
         case .mouse:         return "computermouse"
         case .sensitivity:   return "cursorarrow.motionlines"
         case .multimedia:    return "speaker.wave.2"
@@ -41,6 +43,7 @@ private enum PickerCategory: String, CaseIterable, Identifiable {
         case .defaultAction: return "Restore original behavior."
         case .aiLauncher:    return "ChatGPT, Claude, Gemini, or another AI chat."
         case .keyboard:      return "Keyboard shortcut or common action."
+        case .modifierKeys:  return "Send a modifier key on its own — left or right."
         case .mouse:         return "Emit another mouse action."
         case .sensitivity:   return "Switch DPI stage."
         case .multimedia:    return "Volume, playback, brightness."
@@ -275,7 +278,7 @@ struct RemapPicker: View {
         case .passthrough:     return .defaultAction
         case .disabled:        return .disable
         case .keyStroke:       return .keyboard
-        case .modifier:        return .keyboard
+        case .modifierKeys:    return .modifierKeys
         case .mouseClick, .syntheticMouse: return .mouse
         case .sensitivity:     return .sensitivity
         case .multimedia:      return .multimedia
@@ -331,6 +334,7 @@ struct RemapPicker: View {
                 }
             case .aiLauncher:   aiLauncherPane
             case .keyboard:     keyboardPane
+            case .modifierKeys: modifierKeysPane
             case .mouse:        mousePane
             case .sensitivity:  sensitivityPane
             case .multimedia:   multimediaPane
@@ -534,6 +538,104 @@ struct RemapPicker: View {
         }
     }
 
+    // MARK: - Modifier keys pane
+
+    @State private var sidedMods: [SidedModifier] = []
+    @State private var fireMode: ModifierFireMode = .tap
+
+    private var modifierKeysPane: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Live preview + Save / Clear, same skeleton as keyboardPane.
+            HStack(spacing: 10) {
+                Text("Output").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    .frame(width: 80, alignment: .leading)
+                if sidedMods.isEmpty {
+                    Text("Pick one or more modifier keys")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                } else {
+                    Text(ButtonAction.modifierKeys(sidedMods, fireMode).label)
+                        .font(.system(size: 12, weight: .medium))
+                }
+                Spacer()
+                Button("Clear") { sidedMods = [] }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .disabled(sidedMods.isEmpty)
+                Button {
+                    commit(.modifierKeys(canonicalOrder(sidedMods), fireMode))
+                } label: {
+                    Text("Save").font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(sidedMods.isEmpty)
+            }
+            Divider()
+
+            Text("Mode").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            Picker("", selection: $fireMode) {
+                ForEach(ModifierFireMode.allCases) { m in
+                    Text(LocalizedStringKey(m.label)).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Text(LocalizedStringKey(fireMode.explainer))
+                .font(.system(size: 10)).foregroundStyle(.tertiary)
+
+            Text("Keys").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                .padding(.top, 4)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(ModifierKeyKind.allCases) { kind in
+                    HStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            Image(systemName: kind.symbol).font(.system(size: 12, weight: .medium))
+                            Text(LocalizedStringKey(kind.label)).font(.system(size: 11))
+                        }
+                        .frame(width: 110, alignment: .leading)
+                        ForEach(ModifierSide.allCases) { side in
+                            sidedModChip(SidedModifier(kind: kind, side: side))
+                        }
+                        Spacer()
+                    }
+                }
+            }
+
+            Text("Left and right are told apart by apps reading the normal keyboard event stream. A game reading the device directly sees only \"Control\", not which side.")
+                .font(.system(size: 10)).foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+        }
+        .onAppear { seedSidedFromCurrent() }
+    }
+
+    private func seedSidedFromCurrent() {
+        if case .modifierKeys(let m, let mode) = current {
+            sidedMods = m; fireMode = mode
+        }
+    }
+
+    private func sidedModChip(_ mod: SidedModifier) -> some View {
+        let on = sidedMods.contains(mod)
+        return Button {
+            if on { sidedMods.removeAll { $0 == mod } } else { sidedMods.append(mod) }
+        } label: {
+            HStack(spacing: 4) {
+                Text(LocalizedStringKey(mod.side.label)).font(.system(size: 11))
+                Text(mod.kind.glyph).font(.system(size: 11, weight: .medium))
+            }
+            .frame(minWidth: 52)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.accentColor.opacity(0.15) : Color(nsColor: .quaternarySystemFill)))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? Color.accentColor.opacity(0.5) : DS.border, lineWidth: 0.5))
+            .foregroundStyle(on ? Color.accentColor : Color.primary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Keyboard pane
+
     @State private var manualMods: NSEvent.ModifierFlags = []
     @State private var manualKey: UInt16? = nil
     @State private var keyGroup: KeyGroup = .letters
@@ -546,11 +648,8 @@ struct RemapPicker: View {
                     .frame(width: 80, alignment: .leading)
                 if let k = builtCombo {
                     KeyComboChip(combo: k)
-                } else if let m = builtModifier {
-                    Text("Hold \(modifierGlyphString(m))")
-                        .font(.system(size: 12, weight: .medium))
                 } else {
-                    Text("Pick modifiers, or modifiers + a key")
+                    Text("Pick a key, optionally with modifiers")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -560,11 +659,7 @@ struct RemapPicker: View {
                     .font(.system(size: 12))
                     .disabled(manualMods.isEmpty && manualKey == nil)
                 Button {
-                    if let k = builtCombo {
-                        commit(.keyStroke(k))
-                    } else if let m = builtModifier {
-                        commit(.modifier(m))
-                    }
+                    if let k = builtCombo { commit(.keyStroke(k)) }
                 } label: {
                     Text("Save").font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 12).padding(.vertical, 4)
@@ -582,6 +677,8 @@ struct RemapPicker: View {
                 modChip("command", flag: .command)
                 Spacer()
             }
+            Text("To bind a modifier on its own, use Modifier Keys.")
+                .font(.system(size: 10)).foregroundStyle(.tertiary)
 
             Text("Key").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 4)
             Picker("", selection: $keyGroup) {
@@ -606,20 +703,14 @@ struct RemapPicker: View {
         return KeyCombo(keyCode: key, mods: manualMods, label: label)
     }
 
-    /// When the user has picked modifiers but no key, we emit
-    /// `.modifier(mods)` (hold-while-pressed) instead of `.keyStroke(...)`.
-    private var builtModifier: NSEvent.ModifierFlags? {
-        (manualKey == nil && !manualMods.isEmpty) ? manualMods : nil
-    }
-
-    private var canSave: Bool { builtCombo != nil || builtModifier != nil }
+    /// A shortcut needs a key — bare modifiers live in the Modifier Keys pane,
+    /// which can express the side and tap/hold that this builder can't.
+    private var canSave: Bool { builtCombo != nil }
 
     private func seedManualFromCurrent() {
         if case .keyStroke(let k) = current {
             manualMods = k.mods; manualKey = k.keyCode
             for g in KeyGroup.allCases where g.codes.contains(k.keyCode) { keyGroup = g }
-        } else if case .modifier(let m) = current {
-            manualMods = m; manualKey = nil
         }
     }
 

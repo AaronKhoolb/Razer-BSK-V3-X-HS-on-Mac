@@ -1,4 +1,5 @@
 import XCTest
+import Carbon.HIToolbox   // kVK_* virtual keycodes used by the trigger tests
 @testable import BSKV3XHS
 
 /// Focus on the Codable paths: they carry legacy-file migrations and
@@ -179,5 +180,141 @@ final class SettingsCodableTests: XCTestCase {
         let decoded = try JSONDecoder().decode(SettingsFile.self, from: json)
         XCTAssertEqual(decoded.profiles.count, 1)
         XCTAssertNil(decoded.defaultID)
+    }
+
+    // MARK: - Modifier bindings
+
+    /// Bindings saved before modifiers carried a side used
+    /// `{"kind":"modifier","mods":<NSEvent.ModifierFlags raw>}`, had no side,
+    /// and always held-while-pressed — we posted the left keycodes for them.
+    /// So the migration must land on left + `.hold`, or a user's existing
+    /// binding silently changes behavior under them.
+    ///
+    /// 262144 (0x40000) is `.control`, taken from a real settings.json.
+    func testLegacyModifierMigratesToLeftHold() throws {
+        let legacy = #"{"kind":"modifier","mods":262144}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(ButtonAction.self, from: legacy)
+        guard case .modifierKeys(let mods, let mode) = decoded else {
+            return XCTFail("expected .modifierKeys, got \(decoded)")
+        }
+        XCTAssertEqual(mods, [SidedModifier(kind: .control, side: .left)])
+        XCTAssertEqual(mode, .hold, "legacy bindings were hold-while-pressed")
+    }
+
+    /// Multi-modifier legacy payloads must expand every bit, in canonical
+    /// ⌃⌥⇧⌘ order. 1310720 = .control (0x40000) | .command (0x100000).
+    func testLegacyMultiModifierMigratesAllBits() throws {
+        let legacy = #"{"kind":"modifier","mods":1310720}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(ButtonAction.self, from: legacy)
+        guard case .modifierKeys(let mods, let mode) = decoded else {
+            return XCTFail("expected .modifierKeys, got \(decoded)")
+        }
+        XCTAssertEqual(mods, [SidedModifier(kind: .control, side: .left),
+                              SidedModifier(kind: .command, side: .left)])
+        XCTAssertEqual(mode, .hold)
+    }
+
+    /// The current format must survive a round trip with both side and fire
+    /// mode intact — losing either would turn "tap right Control" into
+    /// something else on next launch.
+    func testSidedModifierRoundTripPreservesSideAndMode() throws {
+        let original = ButtonAction.modifierKeys(
+            [SidedModifier(kind: .control, side: .right),
+             SidedModifier(kind: .shift,   side: .left)], .tap)
+        let encoded = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(ButtonAction.self, from: encoded)
+        XCTAssertEqual(decoded, original)
+    }
+
+    /// A saved set is normalized to ⌃⌥⇧⌘ order regardless of the order the
+    /// user tapped the chips, so labels and posted event order stay stable.
+    func testSidedModifierEncodesInCanonicalOrder() throws {
+        let clickedOutOfOrder = ButtonAction.modifierKeys(
+            [SidedModifier(kind: .command, side: .left),
+             SidedModifier(kind: .control, side: .left)], .hold)
+        let decoded = try JSONDecoder().decode(
+            ButtonAction.self, from: try JSONEncoder().encode(clickedOutOfOrder))
+        guard case .modifierKeys(let mods, _) = decoded else {
+            return XCTFail("expected .modifierKeys, got \(decoded)")
+        }
+        XCTAssertEqual(mods.map(\.kind), [.control, .command])
+    }
+
+    /// Left and right of the same modifier must not collapse into one
+    /// binding: distinct keycodes AND distinct device flags. The device flag
+    /// is the only bit carrying the side, and right-control's 0x2000 sits
+    /// outside the range of the other three pairs — easy to get wrong.
+    func testLeftAndRightAreDistinct() {
+        let l = SidedModifier(kind: .control, side: .left)
+        let r = SidedModifier(kind: .control, side: .right)
+        XCTAssertNotEqual(l, r)
+        XCTAssertNotEqual(l.keyCode, r.keyCode)
+        XCTAssertNotEqual(l.deviceFlag, r.deviceFlag)
+        XCTAssertEqual(l.cgFlag, r.cgFlag, "both still mean 'control is down'")
+        // Values pinned against IOKit/hidsystem/IOLLEvent.h:253-261.
+        XCTAssertEqual(l.deviceFlag, 0x00000001)
+        XCTAssertEqual(r.deviceFlag, 0x00002000)
+    }
+
+    // MARK: - keyUp mask gating for held modifiers
+
+    /// A plain-key trigger driving a held modifier is the one case whose
+    /// release edge arrives as `keyUp`, so the tap mask must include it.
+    /// Regression guard: without keyUp the hold engages and never lets go,
+    /// leaving the modifier stuck down across the whole OS.
+    func testPlainKeyTriggerWithHoldNeedsKeyUp() {
+        var m = ButtonMappings()
+        // Firmware sends F5; user bound the button to hold ⌃.
+        m.setTrigger(KeyTrigger(keyCode: UInt16(kVK_F5), modsRaw: 0), for: .mouseButton5)
+        m.set(.modifierKeys([SidedModifier(kind: .control, side: .left)], .hold),
+              for: .mouseButton5)
+        XCTAssertTrue(m.needsKeyUpForHold)
+    }
+
+    /// A MODIFIER-key trigger gets both edges from flagsChanged, so keyUp
+    /// would be dead weight — and keyUp in the mask means the tap sees every
+    /// key release on the machine, which we don't take on without cause.
+    func testModifierTriggerWithHoldDoesNotNeedKeyUp() {
+        var m = ButtonMappings()
+        m.setTrigger(KeyTrigger(keyCode: UInt16(kVK_Control), modsRaw: 0), for: .mouseButton4)
+        m.set(.modifierKeys([SidedModifier(kind: .control, side: .left)], .hold),
+              for: .mouseButton4)
+        XCTAssertFalse(m.needsKeyUpForHold)
+    }
+
+    /// Tap needs no release edge at all — it posts its own down and up.
+    func testPlainKeyTriggerWithTapDoesNotNeedKeyUp() {
+        var m = ButtonMappings()
+        m.setTrigger(KeyTrigger(keyCode: UInt16(kVK_F5), modsRaw: 0), for: .mouseButton5)
+        m.set(.modifierKeys([SidedModifier(kind: .control, side: .left)], .tap),
+              for: .mouseButton5)
+        XCTAssertFalse(m.needsKeyUpForHold)
+    }
+
+    /// No triggers configured at all → nothing to gate on.
+    func testNoTriggersNeedsNoKeyUp() {
+        var m = ButtonMappings()
+        m.set(.modifierKeys([SidedModifier(kind: .control, side: .left)], .hold),
+              for: .mouseButton5)
+        XCTAssertFalse(m.needsKeyUpForHold, "a hold on a non-remapped button "
+            + "goes through the mouse-button path, which sees its own up event")
+    }
+
+    /// Every kind/side pair must map to a unique keycode and device flag —
+    /// a copy-paste slip in either table would silently alias two bindings.
+    func testAllSidedModifiersHaveUniqueCodesAndFlags() {
+        var keyCodes = Set<CGKeyCode>()
+        var deviceFlags = Set<UInt64>()
+        for kind in ModifierKeyKind.allCases {
+            for side in ModifierSide.allCases {
+                let m = SidedModifier(kind: kind, side: side)
+                XCTAssertTrue(keyCodes.insert(m.keyCode).inserted,
+                              "duplicate keycode for \(m.label)")
+                XCTAssertTrue(deviceFlags.insert(m.deviceFlag).inserted,
+                              "duplicate device flag for \(m.label)")
+            }
+        }
+        XCTAssertEqual(keyCodes.count, 8)
+        XCTAssertEqual(deviceFlags.count, 8)
     }
 }

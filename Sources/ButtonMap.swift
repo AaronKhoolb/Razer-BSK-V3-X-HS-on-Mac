@@ -2,6 +2,152 @@ import Foundation
 import AppKit
 import Carbon.HIToolbox
 
+/// How long a `.tap` modifier binding holds the key down before releasing it.
+/// Not a trigger delay — the keyDown fires immediately; see `postModifierTap`
+/// for why this isn't zero.
+let ModifierTapDwell: TimeInterval = 0.05
+
+// ─── Sided modifier keys ─────────────────────────────────────────────
+
+/// Which physical side of the keyboard a modifier key sits on. macOS carries
+/// this in the event's *device-dependent* flag bits — `CGEventFlags`' public
+/// masks (`.maskControl` etc.) only say "control is active", never which one.
+enum ModifierSide: String, Codable, CaseIterable, Identifiable {
+    case left, right
+    var id: String { rawValue }
+    /// Short label for the L / R chips in the picker.
+    var shortLabel: String { self == .left ? "L" : "R" }
+    var label: String { self == .left ? "Left" : "Right" }
+}
+
+enum ModifierKeyKind: String, Codable, CaseIterable, Identifiable {
+    case control, option, shift, command
+    var id: String { rawValue }
+    /// Glyph order across the app is fixed ⌃⌥⇧⌘ — see `sortIndex`.
+    var glyph: String {
+        switch self {
+        case .control: return "⌃"
+        case .option:  return "⌥"
+        case .shift:   return "⇧"
+        case .command: return "⌘"
+        }
+    }
+    var label: String {
+        switch self {
+        case .control: return "Control"
+        case .option:  return "Option"
+        case .shift:   return "Shift"
+        case .command: return "Command"
+        }
+    }
+    /// SF Symbol for the picker chips, matching the names already used by the
+    /// keyboard pane's modifier row.
+    var symbol: String { rawValue }
+    fileprivate var sortIndex: Int {
+        switch self {
+        case .control: return 0
+        case .option:  return 1
+        case .shift:   return 2
+        case .command: return 3
+        }
+    }
+}
+
+/// One modifier key, with its side. Posting it correctly needs all three of
+/// `keyCode`, `cgFlag` and `deviceFlag` together: `cgFlag` is what macOS reads
+/// to decide the modifier is active at all, while `deviceFlag` is the only bit
+/// that distinguishes left from right.
+///
+/// Caveat worth knowing: apps reading the standard event stream (NSEvent, and
+/// SDL/GLFW which sit on top of it) see the side; a game reading raw HID
+/// straight from the device cannot, because there is no physical key here to
+/// report. That's a limit of synthesizing events on macOS, not of this code.
+struct SidedModifier: Codable, Equatable, Hashable, Identifiable {
+    let kind: ModifierKeyKind
+    let side: ModifierSide
+
+    var id: String { "\(kind.rawValue).\(side.rawValue)" }
+
+    /// Virtual keycodes from `HIToolbox/Events.h`.
+    var keyCode: CGKeyCode {
+        switch (kind, side) {
+        case (.control, .left):  return CGKeyCode(kVK_Control)        // 0x3B
+        case (.control, .right): return CGKeyCode(kVK_RightControl)   // 0x3E
+        case (.option,  .left):  return CGKeyCode(kVK_Option)         // 0x3A
+        case (.option,  .right): return CGKeyCode(kVK_RightOption)    // 0x3D
+        case (.shift,   .left):  return CGKeyCode(kVK_Shift)          // 0x38
+        case (.shift,   .right): return CGKeyCode(kVK_RightShift)     // 0x3C
+        case (.command, .left):  return CGKeyCode(kVK_Command)        // 0x37
+        case (.command, .right): return CGKeyCode(kVK_RightCommand)   // 0x36
+        }
+    }
+
+    /// The side-agnostic "this modifier is down" bit.
+    var cgFlag: CGEventFlags {
+        switch kind {
+        case .control: return .maskControl
+        case .option:  return .maskAlternate
+        case .shift:   return .maskShift
+        case .command: return .maskCommand
+        }
+    }
+
+    /// Device-dependent bit carrying the side. Values are the `NX_DEVICE*`
+    /// constants from `IOKit/hidsystem/IOLLEvent.h` (lines 253-261).
+    ///
+    /// Note right-control is 0x2000, NOT adjacent to the other three pairs
+    /// (which live in 0x01-0x40). Guessing the pattern here gets it wrong.
+    var deviceFlag: UInt64 {
+        switch (kind, side) {
+        case (.control, .left):  return 0x00000001   // NX_DEVICELCTLKEYMASK
+        case (.control, .right): return 0x00002000   // NX_DEVICERCTLKEYMASK
+        case (.shift,   .left):  return 0x00000002   // NX_DEVICELSHIFTKEYMASK
+        case (.shift,   .right): return 0x00000004   // NX_DEVICERSHIFTKEYMASK
+        case (.command, .left):  return 0x00000008   // NX_DEVICELCMDKEYMASK
+        case (.command, .right): return 0x00000010   // NX_DEVICERCMDKEYMASK
+        case (.option,  .left):  return 0x00000020   // NX_DEVICELALTKEYMASK
+        case (.option,  .right): return 0x00000040   // NX_DEVICERALTKEYMASK
+        }
+    }
+
+    /// "⌃" for left, "⌃ᴿ" for right — compact enough for a button badge while
+    /// still distinguishing the pair. Left carries no marker because it's the
+    /// side people mean when they don't say.
+    var glyph: String { side == .right ? kind.glyph + "ᴿ" : kind.glyph }
+
+    /// "Left Control" / "Right Command", for the picker's chip labels.
+    var label: String { "\(side.label) \(kind.label)" }
+}
+
+/// Whether a modifier binding fires once per press or stays down while the
+/// mouse button is held.
+enum ModifierFireMode: String, Codable, CaseIterable, Identifiable {
+    /// Send a complete press-and-release on each button-down. What you want
+    /// for a game action bound to a bare modifier (crouch, slide, …).
+    case tap
+    /// Keep the modifier down for as long as the mouse button is held, so
+    /// hold-and-drag patterns (⌘-drag to move a window) work.
+    case hold
+    var id: String { rawValue }
+    var label: String { self == .tap ? "Tap" : "Hold" }
+    var explainer: String {
+        switch self {
+        case .tap:  return "Sends one press-and-release per click."
+        case .hold: return "Stays held while the mouse button is down — for ⌘-drag and similar."
+        }
+    }
+}
+
+/// Sort a modifier set into the app-wide ⌃⌥⇧⌘ order, left before right, so a
+/// given set always renders and posts identically.
+func canonicalOrder(_ mods: [SidedModifier]) -> [SidedModifier] {
+    mods.sorted {
+        $0.kind.sortIndex != $1.kind.sortIndex
+            ? $0.kind.sortIndex < $1.kind.sortIndex
+            : ($0.side == .left && $1.side == .right)
+    }
+}
+
 // ─── Remap actions ───────────────────────────────────────────────────
 
 /// What a physical mouse button should do when pressed. `passthrough` is the
@@ -17,12 +163,14 @@ enum ButtonAction: Codable, Equatable {
     case sensitivity(SensitivityAction)
     case launch(LaunchTarget)
     case typeText(String)
-    /// Hold one or more modifier keys while the mouse button is held. On
-    /// press we post the virtual keyDown for each modifier (⌃ = 0x3B, ⌥ =
-    /// 0x3A, ⇧ = 0x38, ⌘ = 0x37); on release we post the matching keyUp.
-    /// Unlike `.keyStroke`, this action honors the button lifecycle so
-    /// hold-and-drag patterns (⌘-drag to move a window etc.) work.
-    case modifier(NSEvent.ModifierFlags)
+    /// Send one or more modifier keys as the binding itself, rather than as a
+    /// prefix to some other key. `.hold` keeps them down for the length of the
+    /// button press (so ⌘-drag works); `.tap` sends a complete press-release
+    /// per click, which is what a game bound to a bare modifier expects.
+    ///
+    /// Each modifier carries its side, so "left Control" and "right Control"
+    /// are distinct bindings — see `SidedModifier`.
+    case modifierKeys([SidedModifier], ModifierFireMode)
 
     var label: String {
         switch self {
@@ -35,21 +183,19 @@ enum ButtonAction: Codable, Equatable {
         case .sensitivity(let s):     return s.label
         case .launch(let t):          return "Launch: \(t.displayName)"
         case .typeText(let s):        return "Type: \"\(s.prefix(24))\(s.count > 24 ? "…" : "")\""
-        case .modifier(let m):        return "Hold \(modifierGlyphs(m))"
+        case .modifierKeys(let m, let mode):
+            // "Tap %@" / "Hold %@" are the localized format keys.
+            let fmt = String(localized: mode == .tap ? "Tap %@" : "Hold %@")
+            return String(format: fmt, sidedModifierGlyphs(m))
         }
     }
 }
 
-/// Return the SF-Symbol-style compact glyph string for a modifier set —
-/// e.g. `.control` → "⌃", `[.control, .shift]` → "⌃⇧". Order is fixed
-/// (⌃⌥⇧⌘) so labels stay stable.
-private func modifierGlyphs(_ m: NSEvent.ModifierFlags) -> String {
-    var s = ""
-    if m.contains(.control) { s += "⌃" }
-    if m.contains(.option)  { s += "⌥" }
-    if m.contains(.shift)   { s += "⇧" }
-    if m.contains(.command) { s += "⌘" }
-    return s
+/// Compact glyph string for a sided modifier set — `[left .control]` → "⌃",
+/// `[left .control, right .shift]` → "⌃⇧ᴿ". Canonical ⌃⌥⇧⌘ order so labels
+/// stay stable regardless of the order the user tapped the chips.
+func sidedModifierGlyphs(_ m: [SidedModifier]) -> String {
+    canonicalOrder(m).map(\.glyph).joined()
 }
 
 enum SynthMouseButton: String, Codable, CaseIterable {
@@ -163,6 +309,18 @@ struct ButtonMappings: Codable, Equatable {
             turbo[b.rawValue] = t
         }
     }
+    /// True when some button's trigger is a plain (non-modifier) key AND its
+    /// action holds a modifier. That's the only combination whose release edge
+    /// arrives as `keyUp`; everything else is covered by `flagsChanged`.
+    var needsKeyUpForHold: Bool {
+        MouseButton.allCases.contains { b in
+            guard let t = virtualTrigger(for: b),
+                  !ButtonMap.isModifierKeyCode(t.keyCode) else { return false }
+            if case .modifierKeys(_, .hold) = action(for: b) { return true }
+            return false
+        }
+    }
+
     func virtualTrigger(for b: MouseButton) -> KeyTrigger? { triggers[b.rawValue] }
     mutating func setTrigger(_ t: KeyTrigger?, for b: MouseButton) {
         if let t { triggers[b.rawValue] = t } else { triggers.removeValue(forKey: b.rawValue) }
@@ -171,7 +329,13 @@ struct ButtonMappings: Codable, Equatable {
 
 extension ButtonAction {
     private enum Kind: String, Codable { case passthrough, disabled, keyStroke, mouseClick, syntheticMouse, multimedia, sensitivity, launch, typeText, modifier }
-    private enum CodingKeys: String, CodingKey { case kind, key, click, synth, media, sens, launch, text, mods }
+    /// `mods` is legacy-only (decode path) — see the `.modifier` case in
+    /// `init(from:)`. New saves write `sidedMods` + `fireMode` instead.
+    private enum CodingKeys: String, CodingKey {
+        case kind, key, click, synth, media, sens, launch, text
+        case mods                        // legacy: NSEvent.ModifierFlags raw
+        case sidedMods, fireMode         // current
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -187,8 +351,25 @@ extension ButtonAction {
         case .launch:         self = .launch(try c.decode(LaunchTarget.self, forKey: .launch))
         case .typeText:       self = .typeText(try c.decode(String.self, forKey: .text))
         case .modifier:
-            let raw = try c.decode(UInt.self, forKey: .mods)
-            self = .modifier(NSEvent.ModifierFlags(rawValue: raw))
+            // Current format first; fall back to the pre-sided payload.
+            if let mods = try c.decodeIfPresent([SidedModifier].self, forKey: .sidedMods) {
+                let mode = try c.decodeIfPresent(ModifierFireMode.self, forKey: .fireMode) ?? .hold
+                self = .modifierKeys(mods, mode)
+            } else {
+                // Legacy: `{"kind":"modifier","mods":<NSEvent.ModifierFlags raw>}`.
+                // That format had no side and always held-while-pressed, and we
+                // posted the left-side keycodes for it — so left + .hold
+                // reproduces the old behavior exactly and existing bindings
+                // keep working untouched.
+                let raw = try c.decode(UInt.self, forKey: .mods)
+                let legacy = NSEvent.ModifierFlags(rawValue: raw)
+                var mods: [SidedModifier] = []
+                if legacy.contains(.control) { mods.append(.init(kind: .control, side: .left)) }
+                if legacy.contains(.option)  { mods.append(.init(kind: .option,  side: .left)) }
+                if legacy.contains(.shift)   { mods.append(.init(kind: .shift,   side: .left)) }
+                if legacy.contains(.command) { mods.append(.init(kind: .command, side: .left)) }
+                self = .modifierKeys(mods, .hold)
+            }
         }
     }
     func encode(to encoder: Encoder) throws {
@@ -203,7 +384,10 @@ extension ButtonAction {
         case .sensitivity(let s):     try c.encode(Kind.sensitivity, forKey: .kind); try c.encode(s, forKey: .sens)
         case .launch(let t):          try c.encode(Kind.launch, forKey: .kind); try c.encode(t, forKey: .launch)
         case .typeText(let s):        try c.encode(Kind.typeText, forKey: .kind); try c.encode(s, forKey: .text)
-        case .modifier(let m):        try c.encode(Kind.modifier, forKey: .kind); try c.encode(m.rawValue, forKey: .mods)
+        case .modifierKeys(let m, let mode):
+            try c.encode(Kind.modifier, forKey: .kind)
+            try c.encode(canonicalOrder(m), forKey: .sidedMods)
+            try c.encode(mode, forKey: .fireMode)
         }
     }
 }
@@ -332,10 +516,10 @@ final class ButtonMap: ObservableObject {
         // tap may not include the up-mask for a button that's still held, so
         // its release event might never reach us. Start clean.
         suppressedButtons.removeAll()
-        // If the user swapped a `.modifier(...)` mapping for something
-        // else while still physically holding the button, we'll never
-        // fire the matching keyUp path through the tap — release now
-        // so the modifier doesn't stay stuck down after the swap.
+        // If the user swapped a held-modifier mapping for something else
+        // while still physically holding the button, we'll never fire the
+        // matching keyUp path through the tap — release now so the
+        // modifier doesn't stay stuck down after the swap.
         releaseAllHeldModifiers()
         // NOTE: no reconfigureTap() here — the caller owns that, so
         // `applyProfile` can fold it in with the scroll-settings change.
@@ -430,6 +614,17 @@ final class ButtonMap: ObservableObject {
             // for the exact case KeyTrigger exists to handle.
             if mappings.triggers.values.contains(where: { Self.isModifierKeyCode($0.keyCode) }) {
                 types.insert(.flagsChanged)
+            }
+            // A held modifier driven by a PLAIN-key trigger (e.g. firmware
+            // sends F5, action is "hold ⌃") needs the key's release edge to
+            // know when to let go, and a plain key's release is keyUp. Modifier
+            // triggers don't need this — flagsChanged already carries both
+            // edges — so this stays off unless that exact combination exists.
+            // Kept narrow deliberately: keyUp in the mask means the tap sees
+            // every key release on the machine, which is a real privacy and
+            // wake-up cost to impose on users who don't need it.
+            if mappings.needsKeyUpForHold {
+                types.insert(.keyUp)
             }
         }
         // Scroll transform also lives on this tap. When it's on we need
@@ -550,7 +745,7 @@ final class ButtonMap: ObservableObject {
         // and changes the mapping.
         //
         // Just as critical: any modifier we sent keyDown for (via a
-        // `.modifier(...)` mapping) is still virtually "held" from the
+        // held-modifier mapping) is still virtually "held" from the
         // OS's point of view. If we don't release them here they stay
         // stuck until the app relaunches — user reports Cmd or Option
         // frozen down across every app on the system. Release them all
@@ -621,9 +816,23 @@ final class ButtonMap: ObservableObject {
             if isDown, let (btn, action) = this.matchKeyTrigger(keyCode: kc, flags: flags) {
                 Log.debug(.button, "matched virtual trigger (modifier) for \(btn.rawValue) → \(action.label)")
                 if action != .passthrough {
-                    this.fire(action)
+                    // A held modifier must engage here rather than through
+                    // fire(): fire() can only do one-shot work, and this path
+                    // (not the mouse-button path) is the only place a
+                    // firmware-remapped button's press is ever seen.
+                    if case .modifierKeys(let mods, .hold) = action {
+                        this.beginTriggerHold(mods, for: btn, triggerKeyCode: kc)
+                    } else {
+                        this.fire(action)
+                    }
                     return nil
                 }
+            }
+            // Release edge of a hold we started. Swallow it too, so the
+            // firmware's own modifier-up can't reach the OS unpaired — we
+            // posted our own down and we post our own up.
+            if !isDown, this.endTriggerHold(triggerKeyCode: kc) {
+                return nil
             }
             return Unmanaged.passUnretained(event)
         }
@@ -644,9 +853,26 @@ final class ButtonMap: ObservableObject {
                 // during gaming). Debug-only.
                 Log.debug(.button, "matched virtual trigger for \(btn.rawValue) → \(action.label)")
                 if action != .passthrough {
-                    this.fire(action)
+                    // Same reasoning as the flagsChanged branch above — a
+                    // hold can't be expressed through fire().
+                    if case .modifierKeys(let mods, .hold) = action {
+                        this.beginTriggerHold(mods, for: btn, triggerKeyCode: UInt16(kc))
+                    } else {
+                        this.fire(action)
+                    }
                     return nil
                 }
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        // keyUp is only in the mask when some trigger drives a held modifier
+        // from a NON-modifier key (a modifier-key trigger gets both edges from
+        // flagsChanged instead). Its sole job is ending such a hold.
+        if type == .keyUp {
+            let kc = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            if this.endTriggerHold(triggerKeyCode: kc) {
+                return nil
             }
             return Unmanaged.passUnretained(event)
         }
@@ -713,15 +939,18 @@ final class ButtonMap: ObservableObject {
         } else {
             this.suppressedButtons.remove(rawBtnNum)
         }
-        // .modifier honors the whole press/release lifecycle — post keyDown
-        // on button-down and keyUp on button-up so hold-drag (⌘-drag etc.)
-        // works. Turbo is meaningless here so it's ignored.
-        if case .modifier(let mods) = action {
+        // A .hold modifier binding honors the whole press/release lifecycle —
+        // post keyDown on button-down and keyUp on button-up so hold-drag
+        // (⌘-drag etc.) works. Turbo is meaningless for a hold so it's ignored.
+        //
+        // .tap deliberately does NOT intercept here: letting it fall through to
+        // the normal fire() path means turbo (rate-fire) applies to it for free.
+        if case .modifierKeys(let mods, .hold) = action {
             this.applyModifierHold(mods, for: btn, down: isDown)
             return nil
         }
-        // Safety net: if the mapping just changed away from .modifier while
-        // the button was still held, we still need to release whatever
+        // Safety net: if the mapping just changed away from a held modifier
+        // while the button was still down, we still need to release whatever
         // keys we had down for it.
         if !isDown { this.releaseHeldModifier(for: btn) }
         if isDown {
@@ -833,11 +1062,16 @@ final class ButtonMap: ObservableObject {
             fireSynthetic(s)
         case .typeText(let text):
             typeText(text)
-        case .modifier:
-            // Handled in the tap callback with proper down/up lifecycle.
-            // Reaching here would mean fire() was called for a modifier
-            // action outside the tap path — treat as no-op.
-            return
+        case .modifierKeys(let mods, let mode):
+            switch mode {
+            case .tap:
+                postModifierTap(mods)
+            case .hold:
+                // Handled in the tap callback with proper down/up lifecycle.
+                // Reaching here would mean fire() was called for a hold
+                // binding outside the tap path — treat as no-op.
+                return
+            }
         }
     }
 
@@ -846,9 +1080,55 @@ final class ButtonMap: ObservableObject {
     // "held down" via SetReport. Keyed by MouseButton.rawValue. On the
     // matching button-up we post keyUp for each; on a stray up (mapping
     // changed mid-hold) `releaseHeldModifier` fires the cleanup.
-    private var heldModifiers: [String: NSEvent.ModifierFlags] = [:]
+    private var heldModifiers: [String: [SidedModifier]] = [:]
 
-    private func applyModifierHold(_ mods: NSEvent.ModifierFlags, for btn: MouseButton, down: Bool) {
+    /// Buttons currently holding a modifier that was engaged through the
+    /// *virtual-trigger* path (a firmware-remapped button, whose press reaches
+    /// us as a keystroke rather than a mouse button), keyed by the trigger
+    /// keyCode that started it.
+    ///
+    /// Needed because the release edge cannot go back through
+    /// `matchKeyTrigger`, for two independent reasons:
+    ///   1. On release the modifier's bit is already cleared from the event
+    ///      flags, so `KeyTrigger.matches(_:)` fails (a Control trigger wants
+    ///      0x40000; the release event carries 0x100).
+    ///   2. `MouseKeyboardEcho` only stamps the press edge, so the
+    ///      "did this really come from the mouse?" check has nothing to match.
+    /// Releasing purely on keyCode is safe here: we only ever release a hold
+    /// this code started. Worst case the user's real keyboard releases the same
+    /// modifier and ends our hold slightly early, which is the behavior you'd
+    /// want anyway.
+    private var triggerHolds: [UInt16: MouseButton] = [:]
+
+    /// Engage a held modifier for a firmware-remapped button, remembering which
+    /// trigger keyCode started it so `endTriggerHold` can find it on release.
+    private func beginTriggerHold(_ mods: [SidedModifier],
+                                  for btn: MouseButton,
+                                  triggerKeyCode kc: UInt16) {
+        // A repeat press without an intervening release (key autorepeat, or a
+        // release we never saw) would otherwise stack holds and leak a keyDown.
+        if let prev = triggerHolds[kc], prev != btn {
+            releaseHeldModifier(for: prev)
+        }
+        applyModifierHold(mods, for: btn, down: true)
+        triggerHolds[kc] = btn
+        Log.debug(.button, "trigger hold engaged for \(btn.rawValue) "
+            + "(trigger keyCode=0x\(String(kc, radix: 16)))")
+    }
+
+    /// Release a hold started by `beginTriggerHold`. Returns whether there was
+    /// one for this keyCode — the caller uses that to decide whether to swallow
+    /// the event.
+    @discardableResult
+    private func endTriggerHold(triggerKeyCode kc: UInt16) -> Bool {
+        guard let btn = triggerHolds.removeValue(forKey: kc) else { return false }
+        releaseHeldModifier(for: btn)
+        Log.debug(.button, "trigger hold released for \(btn.rawValue) "
+            + "(trigger keyCode=0x\(String(kc, radix: 16)))")
+        return true
+    }
+
+    private func applyModifierHold(_ mods: [SidedModifier], for btn: MouseButton, down: Bool) {
         if down {
             // If somehow already recorded (rapid re-press with a stale up
             // never delivered), tear the previous set down first so the
@@ -875,49 +1155,83 @@ final class ButtonMap: ObservableObject {
             postModifierEvents(mods, down: false)
         }
         heldModifiers.removeAll()
+        // Drop the trigger ledger with it. Leaving stale entries would make a
+        // later release edge swallow an event for a hold that's already gone.
+        triggerHolds.removeAll()
     }
 
-    /// Post keyDown or keyUp for each modifier bit in `mods`. Uses the
-    /// left-side virtual keycodes (⌃=0x3B, ⌥=0x3A, ⇧=0x38, ⌘=0x37) —
-    /// macOS treats "any of the pair as pressed" as the modifier being
-    /// active, so left-only is fine and keeps the label unambiguous.
-    private func postModifierEvents(_ mods: NSEvent.ModifierFlags, down: Bool) {
+    /// Send a complete press-and-release for `mods`.
+    ///
+    /// Timing note: the keyDown goes out the instant the button is pressed, so
+    /// there is NO added trigger latency — `ModifierTapDwell` only controls how
+    /// long the key reads as held. A zero-length tap is the risky option, not
+    /// the fast one: games poll input per frame (16.7 ms at 60 fps), and a
+    /// down+up landing inside one poll interval can be missed entirely. 50 ms
+    /// guarantees at least three frames observe the key down at 60 fps, and
+    /// matches the 50-100 ms a human keypress actually lasts.
+    private func postModifierTap(_ mods: [SidedModifier]) {
+        guard !mods.isEmpty else { return }
+        postModifierEvents(mods, down: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + ModifierTapDwell) { [weak self] in
+            self?.postModifierEvents(mods, down: false)
+        }
+    }
+
+    /// Post keyDown or keyUp for each modifier in `mods`, carrying both the
+    /// side-agnostic `cgFlag` (what makes macOS consider the modifier active)
+    /// and the `deviceFlag` that identifies which side it was.
+    private func postModifierEvents(_ mods: [SidedModifier], down: Bool) {
         let src = stampedSource()
-        // Post them in a fixed order (⌃⌥⇧⌘) so ordering artefacts in
-        // event coalescing don't produce different behavior between two
-        // "identical" modifier sets. Each event carries the CUMULATIVE
-        // set of modifiers so the OS ends up in the right state whether
-        // we're pressing or releasing.
-        struct M { let flag: NSEvent.ModifierFlags; let key: CGKeyCode; let cgFlag: CGEventFlags }
-        let all: [M] = [
-            .init(flag: .control, key: 0x3B, cgFlag: .maskControl),
-            .init(flag: .option,  key: 0x3A, cgFlag: .maskAlternate),
-            .init(flag: .shift,   key: 0x38, cgFlag: .maskShift),
-            .init(flag: .command, key: 0x37, cgFlag: .maskCommand),
-        ]
-        var cumulativeFlags: CGEventFlags = []
-        // On down: post in ⌃⌥⇧⌘ order, each event carrying the flags
-        // accumulated so far. On up: reverse order, each event carrying
-        // the flags still remaining after this one goes up.
-        let order: [M] = down ? all.filter { mods.contains($0.flag) }
-                              : all.filter { mods.contains($0.flag) }.reversed()
+        // Post in canonical ⌃⌥⇧⌘ order so ordering artefacts in event
+        // coalescing can't produce different behavior between two "identical"
+        // modifier sets. Each event carries the CUMULATIVE flag state so the OS
+        // ends up correct whether we're pressing or releasing.
+        let ordered = canonicalOrder(mods)
+        /// Union of both flag kinds for a set — device bits included, since
+        /// that's what carries left vs right.
+        func flags(_ set: [SidedModifier]) -> CGEventFlags {
+            var f: CGEventFlags = []
+            for m in set {
+                f.insert(m.cgFlag)
+                f.insert(CGEventFlags(rawValue: m.deviceFlag))
+            }
+            return f
+        }
         if down {
-            for m in order {
-                cumulativeFlags.insert(m.cgFlag)
-                let ev = CGEvent(keyboardEventSource: src, virtualKey: m.key, keyDown: true)
-                ev?.flags = cumulativeFlags
+            // Grow the set one modifier at a time, in order.
+            var active: [SidedModifier] = []
+            for m in ordered {
+                active.append(m)
+                let f = flags(active)
+                let ev = CGEvent(keyboardEventSource: src, virtualKey: m.keyCode, keyDown: true)
+                ev?.flags = f
                 ev?.post(tap: .cghidEventTap)
+                logPosted(m, down: true, flags: f)
             }
         } else {
-            cumulativeFlags = []
-            for m in all where mods.contains(m.flag) { cumulativeFlags.insert(m.cgFlag) }
-            for m in order {
-                cumulativeFlags.remove(m.cgFlag)
-                let ev = CGEvent(keyboardEventSource: src, virtualKey: m.key, keyDown: false)
-                ev?.flags = cumulativeFlags
+            // Shrink it in reverse, each event carrying what remains after
+            // this key goes up.
+            var active = ordered
+            for m in ordered.reversed() {
+                active.removeAll { $0 == m }
+                let f = flags(active)
+                let ev = CGEvent(keyboardEventSource: src, virtualKey: m.keyCode, keyDown: false)
+                ev?.flags = f
                 ev?.post(tap: .cghidEventTap)
+                logPosted(m, down: false, flags: f)
             }
         }
+    }
+
+    /// Record exactly what went onto the event stream. The device-flag column
+    /// is the whole point: it's the only bit distinguishing left from right, so
+    /// when a game doesn't respond to a sided binding this line answers "did we
+    /// send the wrong side, or is the game ignoring the side entirely?"
+    private func logPosted(_ m: SidedModifier, down: Bool, flags: CGEventFlags) {
+        Log.debug(.button, "posted \(m.label) \(down ? "DOWN" : "up") "
+            + "keyCode=0x\(String(m.keyCode, radix: 16)) "
+            + "deviceFlag=0x\(String(m.deviceFlag, radix: 16)) "
+            + "eventFlags=0x\(String(flags.rawValue, radix: 16))")
     }
 
     private func fireSynthetic(_ s: SyntheticMouse) {
@@ -1126,7 +1440,9 @@ final class ButtonMap: ObservableObject {
     /// Virtual keycodes that macOS reports via `flagsChanged` rather than
     /// `keyDown`. A firmware-remapped button bound to one of these (Synapse's
     /// "Hold Ctrl" / "Hold Shift" …) is invisible to a keyDown-only tap.
-    static func isModifierKeyCode(_ code: UInt16) -> Bool {
+    /// `nonisolated`: a pure lookup over a keycode with no actor state, so
+    /// value types like `ButtonMappings` can consult it off the main actor.
+    nonisolated static func isModifierKeyCode(_ code: UInt16) -> Bool {
         let ids: Set<Int> = [kVK_Control, kVK_RightControl,
                              kVK_Shift, kVK_RightShift,
                              kVK_Option, kVK_RightOption,

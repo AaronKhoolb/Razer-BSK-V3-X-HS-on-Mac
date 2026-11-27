@@ -90,16 +90,8 @@ func renderCombo(keyCode: UInt16, mods: NSEvent.ModifierFlags) -> String {
     return s
 }
 
-/// Compact modifier-glyph string ("⌃⌥") for modifier-only bindings. Same
-/// order as `renderCombo` so labels stay consistent across the app.
-func modifierGlyphString(_ mods: NSEvent.ModifierFlags) -> String {
-    var s = ""
-    if mods.contains(.control) { s += "⌃" }
-    if mods.contains(.option)  { s += "⌥" }
-    if mods.contains(.shift)   { s += "⇧" }
-    if mods.contains(.command) { s += "⌘" }
-    return s
-}
+// Modifier-only bindings render via `sidedModifierGlyphs` in ButtonMap.swift —
+// it lives next to `SidedModifier` since the side marker is part of that model.
 
 /// Best-effort human-readable label for a virtual key code — uses the user's
 /// current keyboard layout so QWERTY / Dvorak / AZERTY all show the right key.

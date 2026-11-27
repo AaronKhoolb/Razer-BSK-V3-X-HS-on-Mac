@@ -217,11 +217,29 @@ final class InputActivity {
         default:   pageName = "0x" + String(page, radix: 16)
         }
         if page == 0x09 {
+            // Left click (usage 1) is skipped: it is the one button this app
+            // can never remap — `ButtonMappings.action(for: .leftClick)` always
+            // returns `.passthrough` and `set(_:for:)` ignores writes to it —
+            // so its HID traffic cannot inform any diagnosis. Measured on a
+            // real session it was 48% of the entire log, evicting the side-
+            // button history we actually debug from the 1 MB rotation budget.
+            // Every other usage (2=right, 3=middle, 4/5=side) is remappable
+            // and still logged.
+            guard usage != 1 else { return }
             // HID button usage N maps to macOS buttonNumber N-1, which is
             // what ButtonMap.classify() switches on — print both so the two
             // logs line up directly.
             Log.debug(.hid, "HID button usage=\(usage) (macOS buttonNumber=\(Int(usage) - 1)) \(v != 0 ? "DOWN" : "up")")
         } else {
+            // 0xffffffff is the padding/unset slot of an array-type HID element,
+            // not a usage the device is reporting — `recordEchoIfKeyboard`
+            // already skips it for the same reason. Logging it was worse than
+            // noise: these lines claim "firmware-remapped button?" for input
+            // that carries no usage at all, and their `value` is whatever
+            // happened to be in the slot (one real sample read 463980988162),
+            // so they actively mislead the firmware-remap diagnosis this log
+            // exists to support.
+            guard usage != 0xffffffff else { return }
             // A non-Button page from the *mouse's* own HID interfaces. This
             // is the firmware-remap signature. Note this cannot capture the
             // user's real typing: the IOHIDManager match is restricted to
