@@ -153,4 +153,17 @@ final class Service {
         let level = Int(r.args[2])
         return (level * 100) / 255
     }
+
+    // ─── On-board button bindings ───────────────────────────────────
+
+    func buttonBinding(_ b: Razer.ButtonID, layer: Razer.ButtonLayer = .normal,
+                       profile: RetryProfile = .short) async throws -> Razer.FnBinding? {
+        let r = try await device.transact(Razer.buttonAssignmentRead(button: b, layer: layer), profile: profile)
+        return Razer.parseButtonAssignment(r.args)
+    }
+
+    func setButtonBinding(_ b: Razer.ButtonID, layer: Razer.ButtonLayer = .normal,
+                          _ binding: Razer.FnBinding, profile: RetryProfile = .short) async throws {
+        _ = try await device.transact(Razer.buttonAssignmentWrite(button: b, layer: layer, binding: binding), profile: profile)
+    }
 }

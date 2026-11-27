@@ -266,6 +266,9 @@ struct ButtonMappings: Codable, Equatable {
     var scrollDown:   ButtonAction = .passthrough
     var mouseButton4: ButtonAction = .passthrough
     var mouseButton5: ButtonAction = .passthrough
+    /// The DPI button under the wheel. It never emits a macOS event in its
+    /// factory state, so it only works through the on-board binding.
+    var dpiCycle:     ButtonAction = .passthrough
 
     /// Keyboard triggers used when a button's HID output has been firmware-
     /// remapped to a key (e.g. Synapse set button 4 → fn+F5). Keyed by the
@@ -284,12 +287,14 @@ struct ButtonMappings: Codable, Equatable {
         case .scrollDown:   return scrollDown
         case .mouseButton4: return mouseButton4
         case .mouseButton5: return mouseButton5
-        case .leftClick, .dpiCycle: return .passthrough
+        case .dpiCycle:     return dpiCycle
+        case .leftClick:    return .passthrough
         }
     }
     mutating func set(_ a: ButtonAction, for b: MouseButton) {
         switch b {
-        case .leftClick, .dpiCycle: break     // locked
+        case .leftClick:    break             // locked
+        case .dpiCycle:     dpiCycle = a
         case .rightClick:   rightClick = a
         case .scrollClick:  scrollClick = a
         case .scrollUp:     scrollUp = a
@@ -319,6 +324,30 @@ struct ButtonMappings: Codable, Equatable {
             if case .modifierKeys(_, .hold) = action(for: b) { return true }
             return false
         }
+    }
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case leftClick, rightClick, scrollClick, scrollUp, scrollDown
+        case mouseButton4, mouseButton5, dpiCycle, triggers, turbo
+    }
+
+    // Every key is optional so profiles saved by older builds (no
+    // `dpiCycle`, no `turbo`, …) still load instead of resetting buttons.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func a(_ k: CodingKeys) throws -> ButtonAction { try c.decodeIfPresent(ButtonAction.self, forKey: k) ?? .passthrough }
+        leftClick    = try a(.leftClick)
+        rightClick   = try a(.rightClick)
+        scrollClick  = try a(.scrollClick)
+        scrollUp     = try a(.scrollUp)
+        scrollDown   = try a(.scrollDown)
+        mouseButton4 = try a(.mouseButton4)
+        mouseButton5 = try a(.mouseButton5)
+        dpiCycle     = try a(.dpiCycle)
+        triggers = try c.decodeIfPresent([String: KeyTrigger].self, forKey: .triggers) ?? [:]
+        turbo    = try c.decodeIfPresent([String: TurboSettings].self, forKey: .turbo) ?? [:]
     }
 
     func virtualTrigger(for b: MouseButton) -> KeyTrigger? { triggers[b.rawValue] }
@@ -402,6 +431,42 @@ final class ButtonMap: ObservableObject {
     static let shared = ButtonMap()
 
     @Published var mappings: ButtonMappings = .init()
+
+    /// Buttons whose binding currently lives in the mouse firmware (see
+    /// FirmwareBindings). nil = firmware state unknown, so the tap falls back
+    /// to host-side handling, including firmware-remap triggers. Non-nil
+    /// means every remappable button was written: owned ones are skipped
+    /// entirely, the rest emit their factory event and triggers are stale.
+    private(set) var firmwareOwned: Set<MouseButton>?
+
+    /// Keys the firmware was told to emit for buttons whose action only the
+    /// app can perform but which have no factory macOS event (the DPI
+    /// button). Matched like a learned trigger, echo-checked against the
+    /// mouse's own HID stream so a real keyboard press never fires them.
+    private(set) var firmwareTriggers: [String: KeyTrigger] = [:]
+
+    func setFirmwareOwned(_ owned: Set<MouseButton>?, triggers: [MouseButton: KeyTrigger] = [:]) {
+        let t = owned == nil ? [:] : Dictionary(uniqueKeysWithValues: triggers.map { ($0.key.rawValue, $0.value) })
+        guard owned != firmwareOwned || t != firmwareTriggers else { return }
+        firmwareOwned = owned
+        firmwareTriggers = t
+        Log.info(.button, "firmware-owned buttons: \(owned.map { $0.map(\.rawValue).sorted().joined(separator: ",") } ?? "unknown")")
+        stopAllTurbo()
+        suppressedButtons.removeAll()
+        releaseAllHeldModifiers()
+        reconfigureTap()
+    }
+
+    /// The action the event tap should run for `b`.
+    func hostAction(for b: MouseButton) -> ButtonAction {
+        if firmwareOwned?.contains(b) == true { return .passthrough }
+        return mappings.action(for: b)
+    }
+
+    /// Triggers only mean something while the firmware state is unknown.
+    private var activeTriggers: [String: KeyTrigger] {
+        firmwareOwned == nil ? mappings.triggers : firmwareTriggers
+    }
     @Published var accessibilityTrusted: Bool = false
 
     private var tap: CFMachPort?
@@ -588,7 +653,7 @@ final class ButtonMap: ObservableObject {
         ]
         var anyRemap = false
         for (btn, evts) in buttons {
-            if mappings.action(for: btn) != .passthrough {
+            if hostAction(for: btn) != .passthrough {
                 types.formUnion(evts)
                 anyRemap = true
             }
@@ -605,14 +670,14 @@ final class ButtonMap: ObservableObject {
         // Firmware-remapped side buttons emit keys instead of mouse events.
         // Only listen for keyDown when we actually have a trigger to match —
         // otherwise typing anywhere would wake this app on every keystroke.
-        if !mappings.triggers.isEmpty {
+        if !activeTriggers.isEmpty {
             types.insert(.keyDown)
             // A firmware-remapped button set to a BARE MODIFIER (Synapse's
             // "Hold Ctrl" etc.) never produces keyDown at all — macOS reports
             // modifier-only presses as flagsChanged. Without this the trigger
             // for such a button could never fire, which is a silent dead end
             // for the exact case KeyTrigger exists to handle.
-            if mappings.triggers.values.contains(where: { Self.isModifierKeyCode($0.keyCode) }) {
+            if activeTriggers.values.contains(where: { Self.isModifierKeyCode($0.keyCode) }) {
                 types.insert(.flagsChanged)
             }
             // A held modifier driven by a PLAIN-key trigger (e.g. firmware
@@ -623,7 +688,7 @@ final class ButtonMap: ObservableObject {
             // Kept narrow deliberately: keyUp in the mask means the tap sees
             // every key release on the machine, which is a real privacy and
             // wake-up cost to impose on users who don't need it.
-            if mappings.needsKeyUpForHold {
+            if firmwareOwned == nil && mappings.needsKeyUpForHold {
                 types.insert(.keyUp)
             }
         }
@@ -890,7 +955,7 @@ final class ButtonMap: ObservableObject {
                 return nil
             }()
             if let btn = mappedBtn {
-                let action = this.mappings.action(for: btn)
+                let action = this.hostAction(for: btn)
                 if action != .passthrough {
                     // Fires on every wheel tick — very hot. Debug-only.
                     Log.debug(.scroll, "tap saw \(btn.rawValue) → action=\(action.label)")
@@ -920,7 +985,7 @@ final class ButtonMap: ObservableObject {
         // below would return early and the timer would never be stopped.
         if !isDown { this.stopTurbo(btn: btn) }
 
-        let action = this.mappings.action(for: btn)
+        let action = this.hostAction(for: btn)
         let turbo = this.mappings.turbo(for: btn)
         if isDown {
             // Fires on every button-down that has a non-passthrough
@@ -1000,8 +1065,9 @@ final class ButtonMap: ObservableObject {
     /// Which MouseButton (if any) is bound to a specific keyboard-event
     /// trigger. Used for firmware-remapped side buttons that emit keys.
     private func matchKeyTrigger(keyCode: UInt16, flags: CGEventFlags) -> (MouseButton, ButtonAction)? {
+        let triggers = activeTriggers
         for b in MouseButton.allCases {
-            switch mappings.virtualTrigger(for: b) {
+            switch triggers[b.rawValue] {
             case .some(let t) where t.keyCode == keyCode && t.matches(flags):
                 // Keycode alone is NOT enough. A CGEventTap sees identical
                 // events whether the key came from the mouse's firmware-

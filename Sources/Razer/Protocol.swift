@@ -1,8 +1,10 @@
 import Foundation
 
 // ─── Razer HID protocol — pure logic, no I/O ─────────────────────────
-// 90-byte razer_report frame. CRC = XOR of bytes 2..87. Transaction id 0x1F
-// is the HyperSpeed dongle protocol used by the Basilisk V3 X HyperSpeed.
+// 90-byte razer_report frame. CRC = XOR of bytes 2..87. Byte 1 is the
+// transaction id. Builders stamp 0x1F; Device re-stamps every request with
+// a rolling 0x00...0x1F id (Synapse's scheme, see Razer.stamp) and the
+// mouse echoes it back, which lets Device drop stale responses.
 // VARSTORE = 0x01 writes to onboard memory so changes survive sleep/replug.
 
 enum Razer {
@@ -10,6 +12,8 @@ enum Razer {
     static let vendorID:  UInt16 = 0x1532
     static let productID: UInt16 = 0x00B9      // Basilisk V3 X HyperSpeed
     static let transactionID: UInt8 = 0x1F
+    /// Synapse rolls the id through 0x00...0x1F and wraps.
+    static let transactionIDMask: UInt8 = 0x1F
     static let reportLen = 90
 
     // ─── Bluetooth Low Energy ────────────────────────────────────────
@@ -46,6 +50,14 @@ enum Razer {
         return r
     }
 
+    /// Return `report` with byte 1 set to `tid`. The CRC covers bytes 2...87
+    /// only, so it stays valid.
+    static func stamp(_ report: [UInt8], tid: UInt8) -> [UInt8] {
+        var r = report
+        r[1] = tid & transactionIDMask
+        return r
+    }
+
     static func crc(_ report: [UInt8]) -> UInt8 {
         var c: UInt8 = 0
         for i in 2..<88 { c ^= report[i] }
@@ -54,6 +66,7 @@ enum Razer {
 
     struct Parsed {
         let status: UInt8
+        let tid: UInt8
         let cls: UInt8
         let id: UInt8
         let args: [UInt8]                      // 80 bytes
@@ -66,7 +79,7 @@ enum Razer {
         guard buf.count >= reportLen + offset else { return nil }
         let r = Array(buf[offset..<(offset + reportLen)])
         return Parsed(
-            status: r[0], cls: r[6], id: r[7],
+            status: r[0], tid: r[1], cls: r[6], id: r[7],
             args: Array(r[8..<88]),
             crcOK: r[88] == crc(r)
         )
@@ -175,7 +188,10 @@ enum Razer {
         var args: [UInt8] = [storage.rawValue, activeByte, UInt8(stages.count)]
         for (i, s) in stages.enumerated() {
             let cx = UInt16(max(100, min(45000, s.x))), cy = UInt16(max(100, min(45000, s.y)))
-            args += [UInt8(i + 1),
+            // Stage ids are 0-based on write, as Synapse sends them; the
+            // firmware renumbers them 1...n in its read reply. `active` is
+            // the 1-based position either way.
+            args += [UInt8(i),
                 UInt8((cx >> 8) & 0xFF), UInt8(cx & 0xFF),
                 UInt8((cy >> 8) & 0xFF), UInt8(cy & 0xFF), 0, 0]
         }

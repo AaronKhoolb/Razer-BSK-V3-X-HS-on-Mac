@@ -31,7 +31,7 @@ enum MouseButton: String, CaseIterable, Identifiable {
     /// event we can intercept.
     var remappable: Bool {
         switch self {
-        case .leftClick, .dpiCycle: return false
+        case .leftClick: return false
         default: return true
         }
     }

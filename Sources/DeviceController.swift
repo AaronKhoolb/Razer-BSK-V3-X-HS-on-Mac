@@ -691,6 +691,18 @@ final class DeviceController: ObservableObject {
             }
             mergeNonLighting(from: settings)
             status.error = nil
+            // Can't write bindings without the dongle. Keep firmware
+            // ownership only where the mouse already holds the planned
+            // binding; the rest goes through the event tap until the next
+            // dongle connection syncs them.
+            if firmwareBindingsRead {
+                let owned = FirmwareBindings.plan(settings.buttons)
+                    .filter { $0.firmwareOwned && firmwareBindingsOnMouse[$0.button] == $0.binding }
+                    .map(\.button)
+                let triggers = FirmwareBindings.plan(settings.buttons)
+                    .filter { firmwareBindingsOnMouse[$0.button] == $0.binding }
+                ButtonMap.shared.setFirmwareOwned(Set(owned), triggers: hostTriggers(triggers))
+            }
             return
         }
 
@@ -751,6 +763,7 @@ final class DeviceController: ObservableObject {
                 committed.pollRateHz = settings.pollRateHz
                 try await Task.sleep(nanoseconds: 200_000_000)
             }
+            try await syncFirmwareBindings(settings.buttons, profile: .short)
             if idleChanged {
                 try await service.setIdleMinutes(settings.idleMinutes)
                 committed.idleMinutes = settings.idleMinutes
@@ -905,7 +918,12 @@ final class DeviceController: ObservableObject {
             // A transport change can mean a different physical link (or a
             // mouse that was just used on another host). Re-verify the
             // device-mode latch on the next probe.
-            if kind != previousKind { self.checkedDeviceMode = false }
+            if kind != previousKind {
+                self.checkedDeviceMode = false
+                // Another host (Synapse on Windows) may have rewritten the
+                // on-board bindings while we were away.
+                self.firmwareBindingsRead = false
+            }
             // Surface every transport change as a HUD — but for the
             // "connected" states (dongle / bluetooth) the transport
             // enumerating doesn't guarantee the mouse is actually
@@ -1145,6 +1163,9 @@ final class DeviceController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 Log.info("workspace didWake — invalidating cached awake/battery, re-probing")
+                // Synapse re-applies its device mode on every system resume;
+                // do the same (read first, write only if wrong).
+                self.checkedDeviceMode = false
                 // Cached truth is stale — mouse could have been powered
                 // off during sleep, dongle radio state is unknown. Clear
                 // until fresh data lands.
@@ -1474,6 +1495,54 @@ final class DeviceController: ObservableObject {
     /// dongle→BT→dongle round-trip re-verifies.
     private var checkedDeviceMode = false
 
+    // ─── On-board button bindings ──────────────────────────────────
+    /// What we know each remappable button is bound to in the mouse's
+    /// on-board profile. Filled by reading the mouse once per connection,
+    /// then kept in step with every write so later syncs only send diffs.
+    private var firmwareBindingsOnMouse: [MouseButton: Razer.FnBinding] = [:]
+    private var firmwareBindingsRead = false
+
+    /// Push the button map into the mouse (Synapse's approach): actions the
+    /// firmware can perform are written as on-board bindings, everything
+    /// else is reset to the factory code and left to the event tap.
+    /// Diff-based, so an unchanged map costs no HID traffic after the first
+    /// read-back.
+    private func hostTriggers(_ plan: [FirmwareBindings.Entry]) -> [MouseButton: KeyTrigger] {
+        Dictionary(uniqueKeysWithValues: plan.compactMap { e in e.hostTrigger.map { (e.button, $0) } })
+    }
+
+    private func syncFirmwareBindings(_ m: ButtonMappings, profile: RetryProfile) async throws {
+        let plan = FirmwareBindings.plan(m)
+        do {
+            if !firmwareBindingsRead {
+                for e in plan {
+                    if let cur = try await service.buttonBinding(e.id, profile: profile) {
+                        firmwareBindingsOnMouse[e.button] = cur
+                    }
+                }
+                firmwareBindingsRead = true
+            }
+            var wrote = 0
+            for e in plan where firmwareBindingsOnMouse[e.button] != e.binding {
+                try await service.setButtonBinding(e.id, e.binding, profile: profile)
+                firmwareBindingsOnMouse[e.button] = e.binding
+                wrote += 1
+            }
+            let owned = Set(plan.filter(\.firmwareOwned).map(\.button))
+            if wrote > 0 {
+                Log.info(.hid, "button bindings: wrote \(wrote) to mouse; firmware-owned=\(owned.map(\.rawValue).sorted())")
+            }
+            ButtonMap.shared.setFirmwareOwned(owned, triggers: hostTriggers(plan))
+        } catch {
+            // Partial state on the mouse is unknown now — re-read next time
+            // and let the event tap handle everything meanwhile.
+            firmwareBindingsRead = false
+            firmwareBindingsOnMouse.removeAll()
+            ButtonMap.shared.setFirmwareOwned(nil)
+            throw error
+        }
+    }
+
     /// Make sure the mouse is in normal/hardware mode.
     ///
     /// Synapse flips the mouse into *driver mode* (0x03) when it takes
@@ -1515,11 +1584,15 @@ final class DeviceController: ObservableObject {
             try await service.setDeviceMode(.normal, profile: profile)
             let after = try await service.deviceModeRaw(profile: profile)
             if after == Razer.DeviceMode.normal.rawValue {
+                // Routine, not an error: Synapse puts the mouse in driver
+                // mode whenever it runs and only restores normal mode on a
+                // clean quit, so a mouse coming back from Windows is
+                // expected to need this. Same check-then-set Synapse does
+                // on every connect and resume. No HUD.
                 Log.info(.hid, "device mode: reset to normal — buttons 4/5 should work now")
-                Task { @MainActor in
-                    SystemHUD.shared.showActionError(
-                        String(localized: "Mouse was left in Synapse driver mode — reset to normal. Buttons 4/5 work again."))
-                }
+                // A host that left driver mode on also owned the on-board
+                // bindings; re-read them before trusting our cache.
+                firmwareBindingsRead = false
             } else {
                 Log.warn("device mode: reset did not stick (still 0x\(String(after, radix: 16)))")
                 checkedDeviceMode = false
@@ -1641,6 +1714,13 @@ final class DeviceController: ObservableObject {
             if !syncedFromMouse {
                 await syncFromHardware(profile: profile)
                 syncedFromMouse = true
+            }
+            if !firmwareBindingsRead, autoApplyTask == nil, !applyInFlight {
+                do {
+                    try await syncFirmwareBindings(SettingsStore.shared.current.buttons, profile: profile)
+                } catch {
+                    Log.warn("probe: button binding sync failed (\(error)) — event tap handles buttons for now")
+                }
             }
             status.error = nil
             // Cooldown resets on any successful probe — the mouse is

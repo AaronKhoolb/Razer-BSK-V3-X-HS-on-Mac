@@ -24,55 +24,55 @@ enum DeviceError: Error, CustomStringConvertible {
     }
 }
 
-// ─── Retry profile ────────────────────────────────────────────────────
 
+// ─── Retry profile ────────────────────────────────────────────────────
+//
+// Mirrors Razer Synapse 4's rzDevice25 transport for this mouse, read out of
+// its device module and confirmed by its own log for PID 0x00B9:
+//
+//   sleepTimeBetweenOut   25 ms   between SetReport retries
+//   sleepTimeBetweenOutIn 25 ms   after SetReport, before the first GetReport
+//   sleepTimeBetweenIn    25 ms   between GetReport polls
+//   maxRetryOut           20      SetReport attempts
+//   maxRetryIn            10      GetReport polls per SetReport
+//
+// Per GetReport, Synapse checks transaction id, class and id first (any
+// mismatch → re-send), then the status byte:
+//   0x01 busy      → poll again (the command is still running)
+//   0x02 success   → done
+//   0x00 / 0x03 / 0x04 (new / failed / timeout) → re-send the command
+//   0x05 not supported, other → give up, no re-send
+// Status 0x04 is what the dongle answers while the mouse itself is asleep or
+// out of range, so a sleeping mouse costs maxRetryOut × one round trip.
 struct RetryProfile {
-    let attempts: Int
-    let firstWaitMs: Int
-    let retryWaitMs: Int
-    /// Extra wait after the mouse reported busy (status 0x01). Onboard-flash
-    /// writes on class 0x04 lock the mouse's HID processor for 300–800 ms;
-    /// hitting it with the normal `retryWaitMs` inside that window keeps it
-    /// busy forever. Also applied after ambiguous `.timeout` responses.
-    let busyBackoffMs: Int
-    /// After this many consecutive busy responses in one transact, give up
-    /// even if attempts remain — the mouse is either locked or won't answer
-    /// this command right now, and further pounding just wakes the radio.
-    let maxConsecutiveBusy: Int
-    /// User-initiated action (Apply, manual refresh) — wait long enough for a
-    /// deeply-sleeping mouse to wake and respond.
-    static let full  = RetryProfile(attempts: 40, firstWaitMs: 60, retryWaitMs: 120,
-                                    busyBackoffMs: 400, maxConsecutiveBusy: 20)
-    /// Background probe — bail out quickly if the mouse isn't answering.
-    /// Bumped from 8 attempts / 4 busy tolerance after users reported
-    /// "mouse asleep" errors during active use: HID input reports
-    /// saturating the endpoint would eat the first several feature-
-    /// report attempts, and 8 wasn't enough headroom. 20 attempts with
-    /// 10 busy backoff keeps the same wall-clock ceiling for a truly
-    /// asleep mouse (still tens of ms) while surviving normal
-    /// mouse-in-use HID contention.
-    static let short = RetryProfile(attempts: 20, firstWaitMs: 60, retryWaitMs: 150,
-                                    busyBackoffMs: 350, maxConsecutiveBusy: 10)
+    let maxRetryOut: Int
+    let maxRetryIn: Int
+    let sleepOutMs: Int
+    let sleepOutInMs: Int
+    let sleepInMs: Int
+
+    var attempts: Int { maxRetryOut }
+
+    /// Synapse's values for this mouse.
+    static let full  = RetryProfile(maxRetryOut: 20, maxRetryIn: 10, sleepOutMs: 25, sleepOutInMs: 25, sleepInMs: 25)
+    /// Background probe — same cadence, fewer re-sends, so a sleeping mouse
+    /// is detected quickly without hammering the radio.
+    static let short = RetryProfile(maxRetryOut: 6,  maxRetryIn: 10, sleepOutMs: 25, sleepOutInMs: 25, sleepInMs: 25)
 }
 
 // ─── HID transport ────────────────────────────────────────────────────
 //
-// Open-per-transaction: opens the HID device only for the duration of a single
-// SetReport/GetReport round-trip, then closes. Holding the mouse HID open on
-// macOS long-term can interfere with the OS pointer subsystem, so we don't.
-//
-// Everything is serialized on a private queue — the mouse can't handle
-// concurrent feature-report exchanges, and we don't want interleaved probes.
+// Open-per-transaction: the HID device is open only for one command's
+// SetReport/GetReport exchange. Everything runs on a private serial queue,
+// the equivalent of Synapse's per-device `navigator.locks` mutex: the mouse
+// can't handle interleaved feature-report exchanges.
 
-/// Thread-safe one-shot cancellation flag. Used to plumb Task cancellation
-/// through the sync DispatchQueue-based retry loop, which can't otherwise
-/// observe the enclosing Task's state.
+/// Thread-safe one-shot cancellation flag, so Task cancellation reaches the
+/// synchronous retry loop.
 private final class CancelToken: @unchecked Sendable {
     private var flag = false
     private let lock = NSLock()
-    var cancelled: Bool {
-        lock.lock(); defer { lock.unlock() }; return flag
-    }
+    var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return flag }
     func trip() { lock.lock(); flag = true; lock.unlock() }
 }
 
@@ -167,221 +167,106 @@ final class Device: @unchecked Sendable {
 
     // ─── Private ─────────────────────────────────────────────────────
 
-    /// Cached usage-page/usage of the endpoint we last got a real
-    /// response from — future calls prefer this pair before falling back
-    /// to iterating all endpoints again. Cleared on every transact where
-    /// the cached endpoint fails, so a dongle re-plug or firmware mode
-    /// swap self-heals on the next call.
-    private var preferredUsage: (page: Int, usage: Int)?
+    /// Rolling transaction id, 0x00...0x1F (Synapse's `_getTransactionId`).
+    /// Synapse stamps a fresh id on every command it builds; retries of the
+    /// same command keep their id. Only touched on `queue`.
+    private var nextTID: UInt8 = 0
 
-    private func syncTransact(_ report: [UInt8], profile: RetryProfile, cancel: CancelToken) throws -> Razer.Parsed {
-        // When manager Open was denied, CopyDevices returns empty and
-        // `notPresent` would be the wrong story — surface the permission
-        // problem so the UI shows the fix (grant Input Monitoring), not
-        // "dongle unplugged".
+    /// The vendor feature report lives on the dongle interface whose HID
+    /// descriptor declares a 90-byte feature report (Synapse opens interface
+    /// 0 with report id 0). Pick it by that property instead of probing.
+    private func vendorEndpoint(_ devs: Set<IOHIDDevice>) -> IOHIDDevice? {
+        let withFeature = devs.filter {
+            (IOHIDDeviceGetProperty($0, kIOHIDMaxFeatureReportSizeKey as CFString) as? Int).map { $0 >= Razer.reportLen } ?? false
+        }
+        return withFeature.first ?? devs.first
+    }
+
+    private func syncTransact(_ request: [UInt8], profile: RetryProfile, cancel: CancelToken) throws -> Razer.Parsed {
         if openStatus == kIOReturnNotPermitted { throw DeviceError.notPermitted }
-        guard let devsSet = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>,
-              !devsSet.isEmpty
+        guard let devs = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>,
+              let dev = vendorEndpoint(devs)
         else { throw DeviceError.notPresent }
 
-        // Sort endpoints: preferred one first (last-known-responsive),
-        // then the rest by usage page + usage so ordering is deterministic
-        // across runs. `preferredUsage` is nil on the first ever call.
-        let devs = Array(devsSet).sorted { a, b in
-            let (ap, au) = usageOf(a), (bp, bu) = usageOf(b)
-            if let pref = preferredUsage {
-                if (ap, au) == (pref.page, pref.usage) { return true }
-                if (bp, bu) == (pref.page, pref.usage) { return false }
-            }
-            return ap == bp ? au < bu : ap < bp
-        }
+        let report = Razer.stamp(request, tid: nextTID)
+        nextTID = (nextTID &+ 1) & Razer.transactionIDMask
 
-        // Iteration profile: when we already know which endpoint wins,
-        // give the caller their requested budget on that endpoint. When
-        // we're rediscovering, use a short profile per endpoint so the
-        // total time to find a live one is bounded to ~2 s across 3
-        // interfaces even in the worst case.
-        let iterProfile: RetryProfile = (preferredUsage == nil && devs.count > 1) ? .short : profile
-        var lastError: DeviceError?
-        for dev in devs {
-            let (page, usage) = usageOf(dev)
-            let openRC = IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone))
-            guard openRC == kIOReturnSuccess else {
-                lastError = openRC == kIOReturnNotPermitted ? .notPermitted : .ioReturn(openRC)
-                continue
-            }
-            defer { IOHIDDeviceClose(dev, IOOptionBits(kIOHIDOptionsTypeNone)) }
-            do {
-                let parsed = try transactOnDevice(dev, report: report, profile: iterProfile, cancel: cancel)
-                // Winning endpoint — remember it for next time so we
-                // don't have to burn attempts on the wrong interface.
-                if preferredUsage?.page != page || preferredUsage?.usage != usage {
-                    Log.info("transact: endpoint winner usagePage=0x\(String(page, radix: 16)) usage=0x\(String(usage, radix: 16))")
-                    preferredUsage = (page, usage)
-                }
-                return parsed
-            } catch DeviceError.noResponse {
-                // Try the next endpoint. Don't propagate noResponse until
-                // we've exhausted them all — the dongle exposes multiple
-                // and the "right" one for vendor cmds varies by device.
-                lastError = .noResponse
-                continue
-            } catch let e as DeviceError {
-                // Non-recoverable HID errors: surface immediately.
-                throw e
-            }
+        let openRC = IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone))
+        guard openRC == kIOReturnSuccess else {
+            throw openRC == kIOReturnNotPermitted ? DeviceError.notPermitted : DeviceError.ioReturn(openRC)
         }
-        if preferredUsage != nil {
-            // Cached endpoint just failed too — reset so the next call
-            // re-probes ordering rather than sticking to a stale winner.
-            preferredUsage = nil
-        }
-        throw lastError ?? .noResponse
+        defer { IOHIDDeviceClose(dev, IOOptionBits(kIOHIDOptionsTypeNone)) }
+        return try exchange(dev, report: report, profile: profile, cancel: cancel)
     }
 
-    private func usageOf(_ dev: IOHIDDevice) -> (page: Int, usage: Int) {
-        let p = (IOHIDDeviceGetProperty(dev, kIOHIDPrimaryUsagePageKey as CFString) as? Int) ?? 0
-        let u = (IOHIDDeviceGetProperty(dev, kIOHIDPrimaryUsageKey as CFString) as? Int) ?? 0
-        return (p, u)
-    }
+    private enum Poll { case done(Razer.Parsed), resend, giveUp(DeviceError) }
 
-    private func transactOnDevice(_ dev: IOHIDDevice,
-                                  report: [UInt8],
-                                  profile: RetryProfile,
-                                  cancel: CancelToken) throws -> Razer.Parsed {
-
-        // Diagnostic counters — one summary log per transact call so we
-        // can see whether SetReport / GetReport are landing on the wire
-        // or if we're spinning on short reads / bad CRC / class mismatch.
-        var shortCount = 0
-        var badCRCCount = 0
-        var classMismatchCount = 0
-        var busyCount = 0
-        var invalidDestCount = 0
-        var lastWasBusy = false
-        var consecutiveBusy = 0
-        /// Reset the busy streak. Both `lastWasBusy` (which picks the wait
-        /// budget for the next attempt) and `consecutiveBusy` (which decides
-        /// when to bail early) describe *the previous attempt*, so any
-        /// non-busy outcome has to clear them. Without this they were
-        /// write-once: one busy response early in the loop pinned every
-        /// later attempt to `busyBackoffMs` (350 ms vs 150 ms — up to ~3.8 s
-        /// of dead time on a `.short` probe) and turned `consecutiveBusy`
-        /// into a total count, so a busy/short-read alternation bailed at
-        /// `maxConsecutiveBusy` total busies instead of consecutive ones.
-        func clearBusyStreak() {
-            lastWasBusy = false
-            consecutiveBusy = 0
-        }
+    private func exchange(_ dev: IOHIDDevice, report: [UInt8], profile: RetryProfile,
+                          cancel: CancelToken) throws -> Razer.Parsed {
         let cls = report[6], cmd = report[7]
-        attemptLoop: for attempt in 0..<profile.attempts {
+        var last: UInt8? = nil
+        var counts: [String: Int] = [:]
+        for out in 0..<profile.maxRetryOut {
             if cancel.cancelled { throw CancellationError() }
-            let sendRC = report.withUnsafeBufferPointer { ptr -> IOReturn in
-                IOHIDDeviceSetReport(dev, kIOHIDReportTypeFeature, 0, ptr.baseAddress!, report.count)
-            }
-            // MACH_SEND_INVALID_DEST (0x1000_0003) happens when the HID
-            // device's kernel port has been torn down mid-transaction —
-            // typically a USB dongle flapping in/out of enumeration.
-            // Retrying the SetReport on the SAME device object won't
-            // help (the port is dead); the caller's outer loop will
-            // re-copy devices on the next transact call.
-            if sendRC == Int32(bitPattern: 0x1000_0003) {
-                invalidDestCount += 1
-                break
+            if out > 0 { usleep(useconds_t(profile.sleepOutMs * 1000)) }
+            let sendRC = report.withUnsafeBufferPointer {
+                IOHIDDeviceSetReport(dev, kIOHIDReportTypeFeature, 0, $0.baseAddress!, report.count)
             }
             guard sendRC == kIOReturnSuccess else {
-                // Permission errors need to surface — the fix is a TCC
-                // prompt, not fallback. Everything else on this endpoint
-                // becomes noResponse so the outer loop can try the next
-                // one instead of bailing the whole transact on a wedged
-                // interface.
                 if sendRC == kIOReturnNotPermitted { throw DeviceError.notPermitted }
+                // Port torn down (replug) or wedged endpoint: the caller's
+                // next transact re-copies devices.
                 throw DeviceError.noResponse
             }
-
-            // Wait budget between SetReport and GetReport. On a busy status
-            // from the previous attempt, use `busyBackoffMs` so we don't
-            // hammer the mouse while it's still in a flash-write or
-            // profile-switch window; otherwise use the standard cadence.
-            let waitMs: Int
-            if attempt == 0 { waitMs = profile.firstWaitMs }
-            else if lastWasBusy { waitMs = profile.busyBackoffMs }
-            else { waitMs = profile.retryWaitMs }
-            usleep(useconds_t(waitMs * 1000))
-            if cancel.cancelled { throw CancellationError() }
-
-            // Buffer capacity MUST equal reportLen exactly. macOS 26's
-            // AppleUserHIDDevice DEXT silently returns kIOReturnSuccess
-            // with an untouched buffer if the request's (reportType,
-            // reportID, capacity) triple doesn't match the descriptor —
-            // and this device's vendor Feature report is declared with an
-            // implicit report-ID of 0 and length 90, so a 91-byte buffer
-            // (attempting to leave room for a leading report-ID byte) lands
-            // in the DEXT's no-op path. Symptom was every vendor read
-            // returning all-zero content that parsed as cls=0 id=0 status=0.
-            var buf = [UInt8](repeating: 0, count: Razer.reportLen)
-            var len = buf.count
-            let getRC = buf.withUnsafeMutableBufferPointer { ptr -> IOReturn in
-                IOHIDDeviceGetReport(dev, kIOHIDReportTypeFeature, 0, ptr.baseAddress!, &len)
-            }
-            if getRC == Int32(bitPattern: 0x1000_0003) {
-                invalidDestCount += 1
-                break
-            }
-            guard getRC == kIOReturnSuccess else {
-                if getRC == kIOReturnNotPermitted { throw DeviceError.notPermitted }
-                throw DeviceError.noResponse
-            }
-            // Short response — treat as retry-worthy rather than parsing
-            // zero-padded trailing bytes as valid frame content (CRC byte
-            // would then read from padding and every response would fail
-            // CRC → 40 wasted attempts on any short-response macOS quirk).
-            guard len >= Razer.reportLen else {
-                shortCount += 1; clearBusyStreak(); continue
-            }
-            let responseBytes = Array(buf.prefix(len))
-
-            guard let parsed = Razer.parse(responseBytes) else {
-                shortCount += 1; clearBusyStreak(); continue
-            }
-            // Sometimes macOS's HID stack hands back a stale cached response
-            // from a different command — skip anything that doesn't echo our
-            // class/id.
-            guard parsed.cls == report[6] && parsed.id == report[7] else {
-                if classMismatchCount < 3 {
-                    Log.info("transact class mismatch: sent cls=0x\(String(cls, radix: 16)) id=0x\(String(cmd, radix: 16)) but got cls=0x\(String(parsed.cls, radix: 16)) id=0x\(String(parsed.id, radix: 16)) status=0x\(String(parsed.status, radix: 16))")
-                }
-                classMismatchCount += 1
-                clearBusyStreak()
-                continue
-            }
-            if !parsed.crcOK { badCRCCount += 1 }
-
-            // Require crcOK on all terminal statuses. A CRC-bad response
-            // with a coincidentally 0x03/0x05 status byte would otherwise
-            // surface as a permanent notSupported/failure error even
-            // though the frame is garbage.
-            switch Razer.ResponseStatus(rawValue: parsed.status) {
-            case .success where parsed.crcOK:
-                return parsed
-            case .notSupported where parsed.crcOK:
-                throw DeviceError.notSupported
-            case .failure where parsed.crcOK:
-                throw DeviceError.failure
-            default:
-                busyCount += 1
-                lastWasBusy = true
-                consecutiveBusy += 1
-                // Give up early on a run of busies — the mouse is either
-                // locked in a flash-commit / profile-switch window, or won't
-                // answer this specific command right now. `break attemptLoop`
-                // is the *labeled* break so we escape the for-loop; a bare
-                // `break` would only leave the switch and keep hammering.
-                if consecutiveBusy >= profile.maxConsecutiveBusy { break attemptLoop }
-                continue
+            usleep(useconds_t(profile.sleepOutInMs * 1000))
+            switch try poll(dev, report: report, profile: profile, cancel: cancel, counts: &counts, last: &last) {
+            case .done(let p): return p
+            case .giveUp(let e): throw e
+            case .resend: continue
             }
         }
-        Log.info("transact noResponse cls=0x\(String(cls, radix: 16)) id=0x\(String(cmd, radix: 16)) attempts=\(profile.attempts) short=\(shortCount) badCRC=\(badCRCCount) classMismatch=\(classMismatchCount) busy=\(busyCount) invalidDest=\(invalidDestCount)")
+        let summary = counts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+        Log.debug(.hid, "transact gave up cls=0x\(String(cls, radix: 16)) id=0x\(String(cmd, radix: 16)) after \(profile.maxRetryOut) sends: \(summary)")
         throw DeviceError.noResponse
+    }
+
+    private func poll(_ dev: IOHIDDevice, report: [UInt8], profile: RetryProfile, cancel: CancelToken,
+                      counts: inout [String: Int], last: inout UInt8?) throws -> Poll {
+        for i in 0..<profile.maxRetryIn {
+            if cancel.cancelled { throw CancellationError() }
+            if i > 0 { usleep(useconds_t(profile.sleepInMs * 1000)) }
+            // Buffer must be exactly reportLen: macOS's HID DEXT returns
+            // success with an untouched buffer for any other size.
+            var buf = [UInt8](repeating: 0, count: Razer.reportLen)
+            var len = buf.count
+            let rc = buf.withUnsafeMutableBufferPointer {
+                IOHIDDeviceGetReport(dev, kIOHIDReportTypeFeature, 0, $0.baseAddress!, &len)
+            }
+            guard rc == kIOReturnSuccess else {
+                if rc == kIOReturnNotPermitted { throw DeviceError.notPermitted }
+                throw DeviceError.noResponse
+            }
+            guard len >= Razer.reportLen, let r = Razer.parse(Array(buf.prefix(len))) else {
+                counts["short", default: 0] += 1; return .resend
+            }
+            // Stale or foreign reply: Synapse re-sends immediately.
+            guard r.tid == report[1], r.cls == report[6], r.id == report[7] else {
+                counts["mismatch", default: 0] += 1; return .resend
+            }
+            last = r.status
+            switch r.status {
+            case 0x01: counts["busy", default: 0] += 1; continue
+            case 0x02:
+                guard r.crcOK else { counts["crc", default: 0] += 1; return .resend }
+                return .done(r)
+            case 0x00: counts["new", default: 0] += 1; return .resend
+            case 0x03: counts["failed", default: 0] += 1; return .resend
+            case 0x04: counts["timeout", default: 0] += 1; return .resend
+            case 0x05: return .giveUp(.notSupported)
+            default:   return .giveUp(.failure)
+            }
+        }
+        // Still busy after maxRetryIn polls — Synapse re-sends.
+        return .resend
     }
 }
