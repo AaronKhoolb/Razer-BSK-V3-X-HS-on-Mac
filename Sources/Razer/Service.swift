@@ -34,7 +34,8 @@ final class Service {
     /// Returns 0-100 percentage.
     func batteryPercent(profile: RetryProfile = .full) async throws -> Int {
         let r = try await device.transact(Razer.batteryRead(), profile: profile)
-        return Int(round(Double(r.args[1]) / 255.0 * 100.0))
+        // Synapse: Math.floor(raw / 255 * 100).
+        return Int(r.args[1]) * 100 / 255
     }
 
     // ─── Device mode ────────────────────────────────────────────────
