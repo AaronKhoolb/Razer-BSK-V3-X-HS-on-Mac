@@ -602,6 +602,16 @@ struct ButtonsPane: View {
         return out
     }
 
+    /// Greyed out on the diagram. Standard layer: left click (as before).
+    /// Hypershift layer: the button holding the layer, as in Synapse —
+    /// remapping it there would leave no way back to the standard layer.
+    private var lockedButtons: Set<MouseButton> {
+        if layer == .hypershift {
+            return Set(MouseButton.allCases.filter { draft.buttons.activatesHypershift($0) })
+        }
+        return Set(MouseButton.allCases.filter { !$0.remappable })
+    }
+
     /// Snap all left-flank labels to a common x, and all right-flank labels
     /// to a common x — averaging whatever the user has already dragged. Y
     /// positions are preserved so vertical order stays.
@@ -699,6 +709,7 @@ struct ButtonsPane: View {
                 hotspots: editingHotspots ? editHotspots : draft.hotspotOverrides,
                 callouts: editingHotspots ? editCallouts : draft.calloutOverrides,
                 editing: editingHotspots,
+                locked: lockedButtons,
                 onMoveHotspot: { btn, p in editHotspots[btn.rawValue] = p },
                 onMoveCallout: { btn, p in editCallouts[btn.rawValue] = p }
             )

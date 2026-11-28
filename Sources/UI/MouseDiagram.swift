@@ -26,6 +26,8 @@ struct MouseDiagram: View {
     var callouts: [String: NormalizedPoint] = [:]
     /// When true, hotspots and callouts become independently draggable.
     var editing: Bool = false
+    /// Buttons that can't be remapped on the layer being shown (greyed out).
+    var locked: Set<MouseButton> = [.leftClick]
     var onMoveHotspot: ((MouseButton, NormalizedPoint) -> Void)? = nil
     var onMoveCallout: ((MouseButton, NormalizedPoint) -> Void)? = nil
 
@@ -121,17 +123,18 @@ struct MouseDiagram: View {
                                 style: StrokeStyle(lineWidth: 1, lineCap: .round))
 
                         // Hotspot: draggable independently.
-                        HotspotDot(button: btn, editing: editing)
+                        HotspotDot(button: btn, remappable: !locked.contains(btn), editing: editing)
                             .contentShape(Rectangle().inset(by: -8))
                             .position(hotspot)
                             .gesture(hotspotDragGesture(for: btn, in: rect), including: editing ? .all : .subviews)
 
                         // Callout: draggable independently.
                         Callout(button: btn,
+                                remappable: !locked.contains(btn),
                                 action: actions[btn],
                                 onLeft: lay.onLeft,
                                 editing: editing) {
-                            if btn.remappable && !editing { selection.wrappedValue = btn }
+                            if !locked.contains(btn) && !editing { selection.wrappedValue = btn }
                         }
                         .frame(width: calloutW, alignment: .center)
                         .position(calloutCenter)
@@ -216,10 +219,11 @@ struct MouseDiagram: View {
 
 private struct HotspotDot: View {
     let button: MouseButton
+    let remappable: Bool
     let editing: Bool
     var body: some View {
         Circle()
-            .fill(button.remappable ? Color.accentColor : Color(nsColor: .quaternarySystemFill))
+            .fill(remappable ? Color.accentColor : Color(nsColor: .quaternarySystemFill))
             .frame(width: editing ? 16 : 11, height: editing ? 16 : 11)
             .overlay {
                 Circle().stroke(Color.white, lineWidth: editing ? 2.5 : 2)
@@ -238,6 +242,7 @@ private struct HotspotDot: View {
 
 private struct Callout: View {
     let button: MouseButton
+    let remappable: Bool
     let action: ButtonAction?
     let onLeft: Bool
     let editing: Bool
@@ -270,14 +275,14 @@ private struct Callout: View {
             .shadow(color: .black.opacity(0.05), radius: 2, y: 1)
         }
         .buttonStyle(.plain)
-        .disabled(!button.remappable && !editing)
-        .scaleEffect(hovering && (button.remappable || editing) ? 1.03 : 1.0)
-        .shadow(color: .black.opacity(hovering && (button.remappable || editing) ? 0.10 : 0.05),
+        .disabled(!remappable && !editing)
+        .scaleEffect(hovering && (remappable || editing) ? 1.03 : 1.0)
+        .shadow(color: .black.opacity(hovering && (remappable || editing) ? 0.10 : 0.05),
                 radius: hovering ? 4 : 2, y: 1)
         .animation(.easeInOut(duration: 0.12), value: hovering)
         .help(editing
               ? "Drag to move this label — click Done to finish"
-              : (button.remappable ? "Click to remap" : "Handled by mouse firmware / OS"))
+              : (remappable ? "Click to remap" : "Handled by mouse firmware / OS"))
         .onHover { inside in
             hovering = inside
             // Editing mode: open-hand cursor to signal "drag me here."
@@ -286,7 +291,7 @@ private struct Callout: View {
             // buttons (Left Click, DPI Cycle) stay on the default arrow.
             if editing {
                 if inside { NSCursor.openHand.push() } else { NSCursor.pop() }
-            } else if button.remappable {
+            } else if remappable {
                 if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
             }
         }
@@ -298,7 +303,7 @@ private struct Callout: View {
 
     private var strokeColor: Color {
         if editing { return Color.accentColor.opacity(0.6) }
-        return button.remappable
+        return remappable
             ? Color.accentColor.opacity(0.45)
             : Color(nsColor: .separatorColor).opacity(0.6)
     }
@@ -312,13 +317,13 @@ private struct Callout: View {
         default:
             Text(displayText)
                 .font(.system(size: 10))
-                .foregroundStyle(button.remappable ? .primary : .secondary)
+                .foregroundStyle(remappable ? .primary : .secondary)
                 .lineLimit(1)
         }
     }
 
     private var displayText: String {
         if let action, action != .passthrough { return action.label }
-        return button.remappable ? "Default" : "Fixed"
+        return remappable ? "Default" : "Fixed"
     }
 }

@@ -297,11 +297,6 @@ struct ButtonMappings: Codable, Equatable {
         if t.enabled { hypershiftTurbo[b.rawValue] = t } else { hypershiftTurbo.removeValue(forKey: b.rawValue) }
     }
 
-    /// Keyboard triggers used when a button's HID output has been firmware-
-    /// remapped to a key (e.g. Synapse set button 4 → fn+F5). Keyed by the
-    /// MouseButton rawValue.
-    var triggers: [String: KeyTrigger] = [:]
-
     /// Per-button turbo (rate-fire). Keyed by MouseButton.rawValue.
     /// Absent key = turbo disabled.
     var turbo: [String: TurboSettings] = [:]
@@ -343,23 +338,12 @@ struct ButtonMappings: Codable, Equatable {
             turbo[b.rawValue] = t
         }
     }
-    /// True when some button's trigger is a plain (non-modifier) key AND its
-    /// action holds a modifier. That's the only combination whose release edge
-    /// arrives as `keyUp`; everything else is covered by `flagsChanged`.
-    var needsKeyUpForHold: Bool {
-        MouseButton.allCases.contains { b in
-            guard let t = virtualTrigger(for: b),
-                  !ButtonMap.isModifierKeyCode(t.keyCode) else { return false }
-            if case .modifierKeys(_, .hold) = action(for: b) { return true }
-            return false
-        }
-    }
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case leftClick, rightClick, scrollClick, scrollUp, scrollDown
-        case mouseButton4, mouseButton5, dpiCycle, hypershiftButton, triggers, turbo
+        case mouseButton4, mouseButton5, dpiCycle, hypershiftButton, turbo
         case hypershift, hypershiftTurbo
     }
 
@@ -377,15 +361,9 @@ struct ButtonMappings: Codable, Equatable {
         mouseButton5 = try a(.mouseButton5)
         dpiCycle     = try a(.dpiCycle)
         hypershiftButton = try a(.hypershiftButton)
-        triggers = try c.decodeIfPresent([String: KeyTrigger].self, forKey: .triggers) ?? [:]
         turbo    = try c.decodeIfPresent([String: TurboSettings].self, forKey: .turbo) ?? [:]
         hypershift = try c.decodeIfPresent([String: ButtonAction].self, forKey: .hypershift) ?? [:]
         hypershiftTurbo = try c.decodeIfPresent([String: TurboSettings].self, forKey: .hypershiftTurbo) ?? [:]
-    }
-
-    func virtualTrigger(for b: MouseButton) -> KeyTrigger? { triggers[b.rawValue] }
-    mutating func setTrigger(_ t: KeyTrigger?, for b: MouseButton) {
-        if let t { triggers[b.rawValue] = t } else { triggers.removeValue(forKey: b.rawValue) }
     }
 }
 
@@ -486,7 +464,6 @@ final class ButtonMap: ObservableObject {
         firmwareOwned = owned
         firmwareTriggers = t
         Log.info(.button, "firmware-owned buttons: \(owned.map { $0.map(\.rawValue).sorted().joined(separator: ",") } ?? "unknown")")
-        stopAllTurbo()
         suppressedButtons.removeAll()
         releaseAllHeldModifiers()
         reconfigureTap()
@@ -498,10 +475,7 @@ final class ButtonMap: ObservableObject {
         return mappings.action(for: b)
     }
 
-    /// Triggers only mean something while the firmware state is unknown.
-    private var activeTriggers: [String: KeyTrigger] {
-        firmwareOwned == nil ? mappings.triggers : firmwareTriggers
-    }
+    private var activeTriggers: [String: KeyTrigger] { firmwareTriggers }
     @Published var accessibilityTrusted: Bool = false
 
     private var tap: CFMachPort?
@@ -539,9 +513,8 @@ final class ButtonMap: ObservableObject {
         if changed {
             // A trust flip means the tap is going to be torn down and
             // possibly rebuilt — same reasoning as `apply()`: any
-            // suppression tracking, held modifier, or turbo timer from
-            // the pre-flip tap is stale under the new one. Start clean.
-            stopAllTurbo()
+            // suppression tracking or held modifier from the pre-flip tap
+            // is stale under the new one. Start clean.
             suppressedButtons.removeAll()
             releaseAllHeldModifiers()
             reconfigureTap()
@@ -606,13 +579,7 @@ final class ButtonMap: ObservableObject {
         // state log (fires on every profile switch and every slider
         // debounce). Debug-only.
         Log.debug(.button, "map applied — left=\(new.leftClick.label) right=\(new.rightClick.label) mid=\(new.scrollClick.label) btn4=\(new.mouseButton4.label) btn5=\(new.mouseButton5.label) scrollUp=\(new.scrollUp.label) scrollDown=\(new.scrollDown.label)")
-        // In-flight Turbo timers captured the OLD action at button-down time.
-        // If the user changed the mapping (or the tap mask shrinks below the
-        // button's UP events), the timer would keep firing the stale action
-        // forever with no way to stop it. Kill everything now — the next
-        // physical press restarts turbo with the new settings.
-        stopAllTurbo()
-        // Same reasoning applies to suppression tracking — the newly-installed
+        // The newly-installed
         // tap may not include the up-mask for a button that's still held, so
         // its release event might never reach us. Start clean.
         suppressedButtons.removeAll()
@@ -714,17 +681,6 @@ final class ButtonMap: ObservableObject {
             // for the exact case KeyTrigger exists to handle.
             if activeTriggers.values.contains(where: { Self.isModifierKeyCode($0.keyCode) }) {
                 types.insert(.flagsChanged)
-            }
-            // A held modifier driven by a PLAIN-key trigger (e.g. firmware
-            // sends F5, action is "hold ⌃") needs the key's release edge to
-            // know when to let go, and a plain key's release is keyUp. Modifier
-            // triggers don't need this — flagsChanged already carries both
-            // edges — so this stays off unless that exact combination exists.
-            // Kept narrow deliberately: keyUp in the mask means the tap sees
-            // every key release on the machine, which is a real privacy and
-            // wake-up cost to impose on users who don't need it.
-            if firmwareOwned == nil && mappings.needsKeyUpForHold {
-                types.insert(.keyUp)
             }
         }
         // Scroll transform also lives on this tap. When it's on we need
@@ -852,7 +808,6 @@ final class ButtonMap: ObservableObject {
         // and log a warning; the next physical press of the mapped
         // button starts the modifier lifecycle fresh.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            this.stopAllTurbo()
             // We missed however many up events during the disabled window;
             // don't try to guess which physical buttons are still held.
             this.suppressedButtons.removeAll()
@@ -1014,19 +969,12 @@ final class ButtonMap: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
-        // Always terminate any in-flight turbo for this button on UP —
-        // before the passthrough guard. If the mapping was changed to
-        // passthrough while the button was still held down, the guard
-        // below would return early and the timer would never be stopped.
-        if !isDown { this.stopTurbo(btn: btn) }
-
         let action = this.hostAction(for: btn)
-        let turbo = this.mappings.turbo(for: btn)
         if isDown {
             // Fires on every button-down that has a non-passthrough
             // mapping — every mouseback / mouseforward click, every
             // scroll-click, every right-click. Debug-only.
-            Log.debug(.button, "tap saw button=\(btn.rawValue) down → action=\(action.label)\(turbo.enabled ? " [turbo \(turbo.rate)Hz]" : "")")
+            Log.debug(.button, "tap saw button=\(btn.rawValue) down → action=\(action.label)")
         }
         guard action != .passthrough else {
             return Unmanaged.passUnretained(event)
@@ -1041,10 +989,7 @@ final class ButtonMap: ObservableObject {
         }
         // A .hold modifier binding honors the whole press/release lifecycle —
         // post keyDown on button-down and keyUp on button-up so hold-drag
-        // (⌘-drag etc.) works. Turbo is meaningless for a hold so it's ignored.
-        //
-        // .tap deliberately does NOT intercept here: letting it fall through to
-        // the normal fire() path means turbo (rate-fire) applies to it for free.
+        // (⌘-drag etc.) works.
         if case .modifierKeys(let mods, .hold) = action {
             this.applyModifierHold(mods, for: btn, down: isDown)
             return nil
@@ -1053,49 +998,12 @@ final class ButtonMap: ObservableObject {
         // while the button was still down, we still need to release whatever
         // keys we had down for it.
         if !isDown { this.releaseHeldModifier(for: btn) }
-        if isDown {
-            if turbo.enabled {
-                this.startTurbo(btn: btn, action: action, rate: turbo.rate)
-            } else {
-                this.fire(action)
-            }
-        }
+        // Turbo is done by the mouse firmware (as in Synapse); the host
+        // fires once per press.
+        if isDown { this.fire(action) }
         return nil
     }
 
-    // MARK: - Turbo scheduling
-    private var turboTimers: [String: DispatchSourceTimer] = [:]
-    // Dedicated high-priority background queue so timer ticks aren't dropped
-    // when the main thread is busy with SwiftUI redraws.
-    private let turboQueue = DispatchQueue(label: "bskv3xhs.turbo", qos: .userInteractive)
-
-    private func startTurbo(btn: MouseButton, action: ButtonAction, rate: Int) {
-        stopTurbo(btn: btn)
-        // Nanosecond precision + tight leeway so schedule is accurate.
-        let ns = UInt64(1_000_000_000 / max(1, rate))
-        let timer = DispatchSource.makeTimerSource(queue: turboQueue)
-        timer.schedule(deadline: .now() + .nanoseconds(Int(ns)),
-                       repeating: .nanoseconds(Int(ns)),
-                       leeway: .nanoseconds(500_000))    // 0.5 ms
-        timer.setEventHandler { [weak self] in
-            // fire() reaches AppKit APIs that are documented main-only
-            // (NSWorkspace.open, NSEvent.mouseLocation, NSScreen.main) and
-            // ButtonMap itself is @MainActor — so hop back to main. If main
-            // is genuinely swamped, Turbo ticks queue up rather than
-            // crashing on a background AppKit access.
-            DispatchQueue.main.async { self?.fire(action) }
-        }
-        timer.resume()
-        turboTimers[btn.rawValue] = timer
-    }
-    private func stopTurbo(btn: MouseButton) {
-        if let t = turboTimers.removeValue(forKey: btn.rawValue) { t.cancel() }
-    }
-
-    private func stopAllTurbo() {
-        for (_, t) in turboTimers { t.cancel() }
-        turboTimers.removeAll()
-    }
 
     /// Which MouseButton (if any) is bound to a specific keyboard-event
     /// trigger. Used for firmware-remapped side buttons that emit keys.

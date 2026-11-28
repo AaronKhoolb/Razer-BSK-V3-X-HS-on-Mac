@@ -256,50 +256,6 @@ final class SettingsCodableTests: XCTestCase {
         XCTAssertEqual(r.deviceFlag, 0x00002000)
     }
 
-    // MARK: - keyUp mask gating for held modifiers
-
-    /// A plain-key trigger driving a held modifier is the one case whose
-    /// release edge arrives as `keyUp`, so the tap mask must include it.
-    /// Regression guard: without keyUp the hold engages and never lets go,
-    /// leaving the modifier stuck down across the whole OS.
-    func testPlainKeyTriggerWithHoldNeedsKeyUp() {
-        var m = ButtonMappings()
-        // Firmware sends F5; user bound the button to hold ⌃.
-        m.setTrigger(KeyTrigger(keyCode: UInt16(kVK_F5), modsRaw: 0), for: .mouseButton5)
-        m.set(.modifierKeys([SidedModifier(kind: .control, side: .left)], .hold),
-              for: .mouseButton5)
-        XCTAssertTrue(m.needsKeyUpForHold)
-    }
-
-    /// A MODIFIER-key trigger gets both edges from flagsChanged, so keyUp
-    /// would be dead weight — and keyUp in the mask means the tap sees every
-    /// key release on the machine, which we don't take on without cause.
-    func testModifierTriggerWithHoldDoesNotNeedKeyUp() {
-        var m = ButtonMappings()
-        m.setTrigger(KeyTrigger(keyCode: UInt16(kVK_Control), modsRaw: 0), for: .mouseButton4)
-        m.set(.modifierKeys([SidedModifier(kind: .control, side: .left)], .hold),
-              for: .mouseButton4)
-        XCTAssertFalse(m.needsKeyUpForHold)
-    }
-
-    /// Tap needs no release edge at all — it posts its own down and up.
-    func testPlainKeyTriggerWithTapDoesNotNeedKeyUp() {
-        var m = ButtonMappings()
-        m.setTrigger(KeyTrigger(keyCode: UInt16(kVK_F5), modsRaw: 0), for: .mouseButton5)
-        m.set(.modifierKeys([SidedModifier(kind: .control, side: .left)], .tap),
-              for: .mouseButton5)
-        XCTAssertFalse(m.needsKeyUpForHold)
-    }
-
-    /// No triggers configured at all → nothing to gate on.
-    func testNoTriggersNeedsNoKeyUp() {
-        var m = ButtonMappings()
-        m.set(.modifierKeys([SidedModifier(kind: .control, side: .left)], .hold),
-              for: .mouseButton5)
-        XCTAssertFalse(m.needsKeyUpForHold, "a hold on a non-remapped button "
-            + "goes through the mouse-button path, which sees its own up event")
-    }
-
     /// Every kind/side pair must map to a unique keycode and device flag —
     /// a copy-paste slip in either table would silently alias two bindings.
     func testAllSidedModifiersHaveUniqueCodesAndFlags() {

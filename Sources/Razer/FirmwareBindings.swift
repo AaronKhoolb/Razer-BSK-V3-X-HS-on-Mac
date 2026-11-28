@@ -16,7 +16,8 @@ import Carbon.HIToolbox
 // tap still sees the original mouse event.
 enum FirmwareBindings {
 
-    /// Remappable buttons and their firmware IDs. Left click stays locked.
+    /// Remappable buttons on the standard layer and their firmware IDs.
+    /// Left click stays locked there.
     static let buttons: [(MouseButton, Razer.ButtonID)] = [
         (.rightClick, .right), (.scrollClick, .middle),
         (.scrollUp, .scrollUp), (.scrollDown, .scrollDown),
@@ -31,10 +32,6 @@ enum FirmwareBindings {
         .dpiCycle: (0x6F, kVK_F20),
         .hypershift: (0x6E, kVK_F19),
     ]
-
-    /// Key the DPI button emits when its action is app-only (launch, type
-    /// text, …): F20, which no Mac keyboard has. The event tap matches it.
-
 
     struct Entry: Equatable {
         let button: MouseButton
@@ -57,7 +54,9 @@ enum FirmwareBindings {
     /// Hypershift slots are firmware-only. Unset or not firmware-expressible
     /// → Off, which is what Synapse writes for an empty Hypershift slot.
     static func hypershiftPlan(_ m: ButtonMappings) -> [Entry] {
-        buttons.map { (b, id) in
+        // Left click is locked on the standard layer only; Synapse lets the
+        // Hypershift layer remap it.
+        ([(MouseButton.leftClick, Razer.ButtonID.left)] + buttons).map { (b, id) in
             let isWheel = (b == .scrollUp || b == .scrollDown)
             let turbo = isWheel ? .disabled : m.hypershiftTurbo(for: b)
             // The button that activates Hypershift must stay Hypershift on
@@ -138,10 +137,8 @@ enum FirmwareBindings {
             if let rate { return .turboButton(code, perSecond: rate) }
             return .button(code)
         case .multimedia(let key):
-            guard rate == nil else { return nil }
             return .media(consumerUsage(key))
         case .sensitivity(let s):
-            guard rate == nil else { return nil }
             switch s {
             case .nextStage:      return .dpiCycleUp
             case .previousStage:  return .dpiCycleDown
@@ -153,6 +150,14 @@ enum FirmwareBindings {
         case .launch, .typeText:
             return nil
         }
+    }
+
+    /// Whether the mouse can repeat `action` itself (TurboKey / TurboButton).
+    /// Turbo is firmware-only, as in Synapse, so the picker offers it only
+    /// for these.
+    static func supportsTurbo(_ action: ButtonAction) -> Bool {
+        let fn = binding(for: action, turbo: TurboSettings(enabled: true, rate: 7))?.fn
+        return fn == .turboKey || fn == .turboButton
     }
 
     /// [modifier bitmask, usage] for a key combo, or nil if firmware can't

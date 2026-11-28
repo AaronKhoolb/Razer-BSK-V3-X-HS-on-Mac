@@ -186,9 +186,6 @@
 "Text to type" = "要输入的文字";
 "Types text at the cursor." = "按下按键时在光标处输入这段文字。";
 "Shortcut" = "快捷键";
-"Triggered by" = "触发键为";
-"Listening — press the mouse button once." = "正在监听——请按一次该鼠标按键。";
-"Not set. Use this only if the button does nothing." = "未设置。仅当该按键完全没有反应时才需要用到。";
 "…or type a URL below" = "…或在下方输入 URL";
 "Display name" = "显示名称";
 "URL or file:// path" = "URL 或 file:// 路径";
@@ -222,7 +219,6 @@
 "Extended actions" = "扩展动作";
 /* Shown when the mouse itself has the button remapped in firmware, so
    macOS never sees the original button number. */
-"Firmware-remapped button" = "固件已重映射的按键";
 /* Launch pane: file picker for choosing a target app. */
 "Choose Application…" = "选择应用…";
 

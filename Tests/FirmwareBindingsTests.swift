@@ -147,4 +147,22 @@ final class FirmwareBindingsTests: XCTestCase {
         XCTAssertEqual(FirmwareBindings.normalPlan(m).first { $0.button == .hypershift }!.binding, .key(usage: 0x14))
         XCTAssertFalse(m.activatesHypershift(.hypershift))
     }
+
+    func testTurboOfferedOnlyWhenFirmwareRepeats() {
+        XCTAssertTrue(FirmwareBindings.supportsTurbo(.keyStroke(KeyCombo(keyCode: UInt16(kVK_ANSI_C), mods: [.command], label: "⌘C"))))
+        XCTAssertTrue(FirmwareBindings.supportsTurbo(.mouseClick(.left)))
+        XCTAssertFalse(FirmwareBindings.supportsTurbo(.multimedia(.volumeUp)))
+        XCTAssertFalse(FirmwareBindings.supportsTurbo(.typeText("hi")))
+        XCTAssertFalse(FirmwareBindings.supportsTurbo(.disabled))
+    }
+
+    func testHypershiftLayerCanRemapLeftClick() {
+        var m = ButtonMappings()
+        m.setHypershift(.mouseClick(.right), for: .leftClick)
+        let hs = FirmwareBindings.hypershiftPlan(m)
+        XCTAssertEqual(hs.first { $0.button == .leftClick }?.binding, .button(.right))
+        XCTAssertNil(FirmwareBindings.normalPlan(m).first { $0.button == .leftClick })
+        let bytes = Razer.buttonAssignmentWrite(button: .left, layer: .hypershift, binding: .button(.right))
+        XCTAssertEqual(Array(bytes[8..<14]), [0x01, 0x01, 0x01, 0x01, 0x01, 0x02])
+    }
 }

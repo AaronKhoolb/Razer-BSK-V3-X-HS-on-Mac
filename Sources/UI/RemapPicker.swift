@@ -71,8 +71,6 @@ struct RemapPicker: View {
     /// Local buffer for the Turbo rate slider — writes disk / re-applies
     /// ButtonMap only on drag-end so mid-scrub values don't hammer save.
     @State private var turboScrub: Int? = nil
-    /// Drives the "Learn" button for firmware-remapped side buttons.
-    @StateObject private var triggerCapture = KeyTriggerCapture()
 
     private var isHypershift: Bool { layer == .hypershift }
 
@@ -103,7 +101,7 @@ struct RemapPicker: View {
             HStack(spacing: 0) {
                 CategoryList(selection: $selectedCategory,
                              categories: isHypershift ? PickerCategory.hypershiftCases : PickerCategory.allCases)
-                    .frame(width: 180)
+                    .frame(width: 215)
                 Divider().opacity(0.35)
                 ScrollView {
                     contentPane
@@ -112,33 +110,22 @@ struct RemapPicker: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            // Turbo footer only shows once the button has a real action —
-            // Default / Disable modes don't emit anything to repeat.
-            // Also hidden for scroll-wheel direction buttons: wheel events
-            // are one-shot (no "up" event to stop a repeating timer), so
-            // a turbo timer would run forever. ButtonMap ignores turbo on
-            // scroll actions too; hiding the toggle keeps the UI honest.
-            if current != .passthrough && current != .disabled && current != .hypershiftKey
+            // Turbo is performed by the mouse firmware (as in Synapse), so
+            // it is offered only for actions the firmware can repeat.
+            if FirmwareBindings.supportsTurbo(current)
                && button != .scrollUp && button != .scrollDown {
                 Divider()
                 turboFooter
                     .padding(.horizontal, 20).padding(.vertical, 12)
             }
-            // Firmware-remap footer. Only meaningful for the two side
-            // buttons — they're the ones Synapse remaps to keystrokes.
             if isHypershift && unsupportedNote {
                 Divider()
                 Text("This action needs the app, so it can't go on the Hypershift layer.")
                     .font(.system(size: 11)).foregroundStyle(.orange)
                     .padding(.horizontal, 20).padding(.vertical, 8)
             }
-            if !isHypershift && (button == .mouseButton4 || button == .mouseButton5) {
-                Divider()
-                firmwareTriggerFooter
-                    .padding(.horizontal, 20).padding(.vertical, 12)
-            }
         }
-        .frame(width: 760, height: 540)
+        .frame(width: 800, height: 540)
         // Sheets on macOS ship with their own opaque presentation
         // background — `.liquidGlassPanel()` alone can't override it.
         // `.liquidGlassSheet()` swaps that default material out for our
@@ -146,67 +133,6 @@ struct RemapPicker: View {
         // glass panel, matching the main window.
         .liquidGlassSheet()
         .onAppear { selectedCategory = initialCategory() }
-    }
-
-    // MARK: - Firmware-remap trigger footer
-
-    /// A mouse whose onboard profile was configured by Razer Synapse can have
-    /// its side buttons emit *keystrokes* instead of mouse buttons. macOS then
-    /// never generates `otherMouseDown` for them, so the event tap has nothing
-    /// to intercept and the button silently does nothing no matter what action
-    /// is assigned here.
-    ///
-    /// `ButtonMappings.triggers` is the escape hatch: record the keystroke the
-    /// button actually emits and the tap matches on that instead. The model and
-    /// tap sides shipped, but nothing could ever populate the dictionary — this
-    /// footer is that missing piece.
-    private var firmwareTriggerFooter: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("Firmware-remapped button")
-                    .font(.system(size: 12, weight: .medium))
-                Image(systemName: "questionmark.circle")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
-                    .help("If this button was remapped by Razer Synapse it sends a keyboard key, not a mouse button — so macOS never reports it as a mouse click and the action above never runs. Click Learn, then press the button once to capture what it actually sends.")
-                Spacer()
-                if draft.buttons.virtualTrigger(for: button) != nil {
-                    Button("Clear") {
-                        draft.buttons.setTrigger(nil, for: button)
-                        persistTrigger()
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                }
-            }
-            HStack(spacing: 10) {
-                Button(triggerCapture.isListening ? "Press the button now…" : "Learn") {
-                    triggerCapture.start { captured in
-                        draft.buttons.setTrigger(captured, for: button)
-                        persistTrigger()
-                    }
-                }
-                .disabled(triggerCapture.isListening)
-                Text(triggerDescription)
-                    .font(.system(size: 11))
-                    .foregroundStyle(triggerCapture.isListening ? .primary : .secondary)
-            }
-        }
-    }
-
-    private var triggerDescription: String {
-        if triggerCapture.isListening {
-            return String(localized: "Listening — press the mouse button once.")
-        }
-        guard let t = draft.buttons.virtualTrigger(for: button) else {
-            return String(localized: "Not set. Use this only if the button does nothing.")
-        }
-        return String(localized: "Triggered by") + " " + KeyTriggerFormatter.describe(t)
-    }
-
-    private func persistTrigger() {
-        ButtonMap.shared.apply(draft.buttons)
-        SettingsStore.shared.updateActive { $0 = draft }
     }
 
     // MARK: - Turbo footer
