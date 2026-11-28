@@ -1170,10 +1170,18 @@ final class DeviceController: ObservableObject {
         }
     }
 
+    /// Test hook: `defaults write local.bskv3xhs BSKForceLightsOff -string display`
+    /// (or `idle`) acts as if the display is asleep / the user is idle, so the
+    /// feature can be checked without turning the screen off. Delete the key
+    /// (`defaults delete local.bskv3xhs BSKForceLightsOff`) to stop.
     private var lightsShouldBeOff: Bool {
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState,
+        let forced = UserDefaults.standard.string(forKey: "BSKForceLightsOff")
+        var idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState,
                                                            eventType: CGEventType(rawValue: ~0)!)
-        return Self.lightsShouldBeOff(status.settings.lighting, displayAsleep: displayAsleep, idleSeconds: idle)
+        if forced == "idle" { idle = .greatestFiniteMagnitude }
+        return Self.lightsShouldBeOff(status.settings.lighting,
+                                      displayAsleep: displayAsleep || forced == "display",
+                                      idleSeconds: idle)
     }
 
     nonisolated static func lightsShouldBeOff(_ l: LightingSettings, displayAsleep: Bool, idleSeconds: Double) -> Bool {
