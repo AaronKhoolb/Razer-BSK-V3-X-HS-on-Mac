@@ -57,11 +57,14 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
   下也能用。触控板完全不动。
 - **按键** —— 右键 / 滚轮键 / 侧键可映射成键盘快捷键、鼠标点击、多媒体键、
   DPI 切换、启动 URL / app / 命令行、输入文字、按住 Modifier 组合、Boss
-  key。Turbo（连点）1–60 Hz per 按键。
+  key、DPI Clutch。按键设置像 Synapse 一样写进鼠标，包括 Hypershift 层。
+  Turbo（连点）1–20 Hz 由鼠标固件执行。
 - **灯效** —— 滚轮 LED 效果（Static / Breath / Spectrum / Wave / Reactive），
   全 RGB、Wave 方向、Reactive 速度。拖动时只写 RAM 不占 flash 寿命。
+  显示器关闭或闲置一段时间后自动关灯。
 - **电量** —— 30 分钟窗口平滑（避免 AA 电池电压回升假高读数）、Idle-sleep
-  时长带写入校验、可配置低电量阈值 + 系统通知 + LED 自动降亮度。
+  时长带写入校验、可配置低电量阈值 + 系统通知 + LED 自动降亮度、Synapse
+  的低功耗模式。
 - **Profile** —— 按前台程序自动切换（把 bundle ID 绑到 profile），可配
   default profile 兜底。可导入 / 导出 `.bskprofile.json`。
 - **设备** —— Firmware、序列号、VID/PID、开机启动、语言（跟随系统 /

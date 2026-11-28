@@ -60,13 +60,17 @@ a Windows machine.
   smoothing glide. Works over Bluetooth. Trackpad untouched.
 - **Buttons** — remap right / scroll / side buttons to keystrokes, mouse
   clicks, media keys, DPI cycle, launch URL / app / CLI, type text, hold
-  modifiers, boss key. Turbo (rate-fire) 1–60 Hz per button.
+  modifiers, boss key, DPI Clutch. Bindings are written to the mouse
+  like Synapse does, including a Hypershift layer. Turbo (rate-fire)
+  1–20 Hz runs in the mouse firmware.
 - **Lighting** — scroll-wheel LED effects (Static, Breath, Spectrum,
   Wave, Reactive), full RGB, wave direction, reactive speed. Interactive
-  edits go to RAM so flash wear stays bounded.
+  edits go to RAM so flash wear stays bounded. Switch the LED off when
+  the display sleeps or after an idle period.
 - **Power** — battery smoothed over 30 min (hides AA voltage recovery),
   idle-sleep timer with read-back verification, configurable low-battery
-  threshold with system notification + auto-dim LED.
+  threshold with system notification + auto-dim LED, Synapse's Low Power
+  Mode.
 - **Profiles** — auto-switch by focused app (bind bundle IDs to a
   profile), fallback default profile. Import / export `.bskprofile.json`.
 - **Device** — firmware, serial, VID/PID, launch at login, language
