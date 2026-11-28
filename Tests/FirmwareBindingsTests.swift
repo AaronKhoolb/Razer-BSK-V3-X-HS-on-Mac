@@ -165,4 +165,21 @@ final class FirmwareBindingsTests: XCTestCase {
         let bytes = Razer.buttonAssignmentWrite(button: .left, layer: .hypershift, binding: .button(.right))
         XCTAssertEqual(Array(bytes[8..<14]), [0x01, 0x01, 0x01, 0x01, 0x01, 0x02])
     }
+
+    func testLinkStatusParsesSynapseReply() {
+        // Captured from the receiver: one mouse (0x00B9) linked, one empty slot.
+        let t = Razer.parseLinkStatus([0x02, 0x01, 0x00, 0xB9, 0x00, 0xFF, 0xFF, 0, 0, 0])
+        XCTAssertEqual(t, [0x00B9: 0x01])
+        XCTAssertNil(Razer.parseLinkStatus([0x09]))
+    }
+
+    func testLowPowerMatchesSynapseEncoding() {
+        // Synapse wrote 0x0D for 5 % and reads it back as 5 %.
+        XCTAssertEqual(Razer.lowPowerWrite(percent: 5)[8], 0x0D)
+        XCTAssertEqual(Razer.lowPowerPercent(fromByte: 0x0D), 5)
+        XCTAssertEqual(Razer.lowPowerWrite(percent: 100)[8], 0xFF)
+        XCTAssertEqual(Razer.lowPowerPercent(fromByte: 0xFF), 100)
+        let w = Razer.lowPowerWrite(percent: 15)
+        XCTAssertEqual(Array(w[5...7]), [0x01, 0x07, 0x01])
+    }
 }

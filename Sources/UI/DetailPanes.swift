@@ -251,6 +251,32 @@ struct PowerPane: View {
         // full 1–100 range so users who want a notification on every 1%
         // drop can park the slider at 100 and let the per-drop cadence in
         // checkLowBatteryEvent do the rest.
+        // Synapse's "LOW POWER MODE": the threshold is stored in the mouse,
+        // which lowers tracking speed and sensor acceleration by itself
+        // once the battery drops below it. Same 5…100 / step 5 slider.
+        Card(title: "Low Power Mode") {
+            HStack(spacing: 16) {
+                Text("\(draft.lowBattery.lowPowerPercent)%")
+                    .font(.system(size: 14, weight: .semibold))
+                    .monospacedDigit()
+                    .frame(width: 68, alignment: .leading)
+                Slider(
+                    value: Binding(
+                        get: { Double(draft.lowBattery.lowPowerPercent) },
+                        set: { draft.lowBattery.lowPowerPercent = Int(($0 / 5).rounded()) * 5 }
+                    ),
+                    in: 5...100, step: 5,
+                    onEditingChanged: SliderCommitCoordinator.editingChanged
+                )
+            }
+            HStack {
+                Text("5%").font(.system(size: 10)).foregroundStyle(.secondary)
+                Spacer()
+                Text("100%").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            Text("When wireless, the mouse enters Low Power Mode below this battery level: tracking speed and sensor acceleration are reduced to save battery. Stored in the mouse.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
+        }
         Card(title: "Low battery") {
             HStack(spacing: 16) {
                 Text("\(draft.lowBattery.threshold)%")

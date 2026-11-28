@@ -152,8 +152,11 @@ struct LowBatterySettings: Codable, Equatable {
     /// allowed so users who want per-1%-drop banners can just park it at
     /// 100 — the per-drop cadence already lives in checkLowBatteryEvent.
     var threshold: Int = 15
+    /// On-board Low Power Mode threshold (5…100, step 5). Stored in the
+    /// mouse, which acts on it by itself; see Razer.lowPowerWrite.
+    var lowPowerPercent: Int = 5
 
-    private enum CodingKeys: String, CodingKey { case alertEnabled, dimLEDEnabled, threshold }
+    private enum CodingKeys: String, CodingKey { case alertEnabled, dimLEDEnabled, threshold, lowPowerPercent }
     init(alertEnabled: Bool = true, dimLEDEnabled: Bool = true, threshold: Int = 15) {
         self.alertEnabled = alertEnabled
         self.dimLEDEnabled = dimLEDEnabled
@@ -165,6 +168,8 @@ struct LowBatterySettings: Codable, Equatable {
         dimLEDEnabled = try c.decodeIfPresent(Bool.self, forKey: .dimLEDEnabled) ?? true
         let raw = try c.decodeIfPresent(Int.self, forKey: .threshold) ?? 15
         threshold = min(100, max(1, raw))
+        let lp = try c.decodeIfPresent(Int.self, forKey: .lowPowerPercent) ?? 5
+        lowPowerPercent = min(100, max(5, (lp + 2) / 5 * 5))
     }
 }
 

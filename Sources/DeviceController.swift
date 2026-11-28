@@ -711,7 +711,8 @@ final class DeviceController: ObservableObject {
         let idleChanged  = prev?.idleMinutes != settings.idleMinutes
         let lightChanged = prev?.lighting.effect != settings.lighting.effect
         let brightChanged = prev?.lighting.brightness != settings.lighting.brightness
-        Log.info("apply Δ dpi=\(dpiChanged) poll=\(pollChanged) idle=\(idleChanged) light=\(lightChanged) bright=\(brightChanged)")
+        let lowPowerChanged = prev?.lowBattery.lowPowerPercent != settings.lowBattery.lowPowerPercent
+        Log.info("apply Δ dpi=\(dpiChanged) poll=\(pollChanged) idle=\(idleChanged) light=\(lightChanged) bright=\(brightChanged) lowPower=\(lowPowerChanged)")
 
         // Start committed from `lastApplied` — our record of what's actually
         // on the mouse right now — not from disk. Disk can lag behind
@@ -730,6 +731,7 @@ final class DeviceController: ObservableObject {
         // over the dongle path silently revert the user's threshold slider
         // to whatever lastApplied carried.
         committed.lowBattery = settings.lowBattery
+        if lowPowerChanged { committed.lowBattery.lowPowerPercent = prev?.lowBattery.lowPowerPercent ?? settings.lowBattery.lowPowerPercent }
 
         do {
             // Lighting first — LED effect timer restarts on each write, so
@@ -763,6 +765,10 @@ final class DeviceController: ObservableObject {
                 try await Task.sleep(nanoseconds: 200_000_000)
             }
             try await syncFirmwareBindings(settings.buttons, profile: .short)
+            if lowPowerChanged {
+                try await service.setLowPowerPercent(settings.lowBattery.lowPowerPercent)
+                committed.lowBattery.lowPowerPercent = settings.lowBattery.lowPowerPercent
+            }
             if idleChanged {
                 try await service.setIdleMinutes(settings.idleMinutes)
                 committed.idleMinutes = settings.idleMinutes
@@ -849,7 +855,7 @@ final class DeviceController: ObservableObject {
         }
         // Only re-probe when something actually shipped — otherwise the
         // battery-percent readout ticks needlessly and can wake the mouse.
-        if dpiChanged || pollChanged || idleChanged || lightChanged || brightChanged {
+        if dpiChanged || pollChanged || idleChanged || lightChanged || brightChanged || lowPowerChanged {
             await probe(profile: .short)
         }
     }
@@ -1688,6 +1694,14 @@ final class DeviceController: ObservableObject {
         } else {
             Log.debug(.hid, "probe: begin (no-op — nothing stale)")
         }
+        // Ask the receiver first, as Synapse does. When it says the mouse
+        // is not linked (asleep, off, or on Bluetooth) skip the mouse reads
+        // instead of retrying them until they time out.
+        if doesWork, await service.mouseLinked() == false {
+            Log.info("probe: receiver reports mouse not linked — skipping reads")
+            if Date().timeIntervalSince(lastActivity) >= recentInputGrace { status.awake = false }
+            return
+        }
         do {
             if status.firmware == nil {
                 let fw = try await service.firmware(profile: profile).string
@@ -1772,6 +1786,7 @@ final class DeviceController: ObservableObject {
             let hwStages = try await service.dpiStages(profile: profile)
             let hwPoll   = try await service.pollRate(profile: profile)
             let hwIdle   = try? await service.idleMinutes(profile: profile)
+            let hwLowPower = try? await service.lowPowerPercent(profile: profile)
 
             // Second guard *after* the reads: the user may have started
             // editing while we were awaiting hardware. Committing now
@@ -1803,6 +1818,7 @@ final class DeviceController: ObservableObject {
                     s.idleMinutes = idle
                     newIdle = idle
                 }
+                if let lp = hwLowPower { s.lowBattery.lowPowerPercent = max(5, min(100, lp)) }
             }
             if let idle = hwIdle { status.idleActual = idle }
             status.settings = SettingsStore.shared.current

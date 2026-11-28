@@ -74,6 +74,24 @@ final class Service {
         _ = try await device.transact(Razer.idleTimeWrite(minutes: minutes), profile: profile)
     }
 
+    /// Whether the receiver reports the mouse (PID 0x00B9) as linked.
+    /// nil = the receiver gave no usable answer; callers fall back to
+    /// talking to the mouse directly.
+    func mouseLinked(profile: RetryProfile = .short) async -> Bool? {
+        guard let r = try? await device.transact(Razer.linkStatusRead(), profile: profile),
+              let table = Razer.parseLinkStatus(r.args),
+              let st = table[0x00B9] else { return nil }
+        return st == 1
+    }
+
+    func lowPowerPercent(profile: RetryProfile = .full) async throws -> Int {
+        let r = try await device.transact(Razer.lowPowerRead(), profile: profile)
+        return Razer.lowPowerPercent(fromByte: r.args[0])
+    }
+    func setLowPowerPercent(_ pct: Int, profile: RetryProfile = .short) async throws {
+        _ = try await device.transact(Razer.lowPowerWrite(percent: pct), profile: profile)
+    }
+
     func pollRate(profile: RetryProfile = .full) async throws -> Int {
         let r = try await device.transact(Razer.pollRateRead(), profile: profile)
         return Razer.pollRateFromByte(r.args[0]) ?? 1000

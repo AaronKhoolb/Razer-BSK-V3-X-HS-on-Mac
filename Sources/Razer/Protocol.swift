@@ -152,6 +152,36 @@ enum Razer {
         return frame(class: 0x07, id: 0x03, args: [UInt8((m >> 8) & 0xFF), UInt8(m & 0xFF)])
     }
 
+    // Low Power Mode threshold (Synapse "When wireless, enter Low Power
+    // Mode if the battery level is below (%)"). Firmware keeps it and
+    // acts on it itself: below the level it lowers tracking speed and
+    // sensor acceleration. Byte = ceil(pct / 100 × 255); read back as
+    // floor(byte / 255 × 100), both as in Synapse. Synapse's slider is
+    // 5…100 in steps of 5.
+    static func lowPowerRead() -> [UInt8] { frame(class: 0x07, id: 0x81, args: [0]) }
+    static func lowPowerWrite(percent: Int) -> [UInt8] {
+        let p = max(5, min(100, percent))
+        return frame(class: 0x07, id: 0x01, args: [UInt8((p * 255 + 99) / 100)])
+    }
+    static func lowPowerPercent(fromByte b: UInt8) -> Int { Int(b) * 100 / 255 }
+
+    // Receiver link status (Synapse getMultipleDeviceWirelessConnectionStatusV2,
+    // 00/BF). Answered by the dongle itself, so it works while the mouse
+    // is asleep or off. Reply: [count, (status, pid hi, pid lo) × count];
+    // pid 0xFFFF is an empty slot. Synapse treats status 1 as connected.
+    static func linkStatusRead() -> [UInt8] { frame(class: 0x00, id: 0xBF, args: Array(repeating: 0, count: 10)) }
+    /// Link status per paired product id, or nil if the reply is malformed.
+    static func parseLinkStatus(_ args: [UInt8]) -> [UInt16: UInt8]? {
+        guard let n = args.first, n <= 8, args.count >= 1 + Int(n) * 3 else { return nil }
+        var out: [UInt16: UInt8] = [:]
+        for i in 0..<Int(n) {
+            let o = 1 + i * 3
+            let pid = UInt16(args[o + 1]) << 8 | UInt16(args[o + 2])
+            if pid != 0xFFFF { out[pid] = args[o] }
+        }
+        return out
+    }
+
     static func pollRateRead() -> [UInt8] { frame(class: 0x00, id: 0x85, args: [0]) }
     static func pollRateWrite(_ hz: Int) -> [UInt8] {
         let byte: UInt8 = { switch hz { case 1000: return 0x01; case 500: return 0x02; case 125: return 0x08; default: return 0x01 } }()
