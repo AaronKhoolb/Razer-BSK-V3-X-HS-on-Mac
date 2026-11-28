@@ -265,7 +265,7 @@ struct PowerPane: View {
                         get: { Double(draft.lowBattery.lowPowerPercent) },
                         set: { draft.lowBattery.lowPowerPercent = Int(($0 / 5).rounded()) * 5 }
                     ),
-                    in: 5...100, step: 5,
+                    in: 5...100,
                     onEditingChanged: SliderCommitCoordinator.editingChanged
                 )
             }
@@ -304,6 +304,7 @@ struct PowerPane: View {
                     Text("Pops a battery HUD in the top-right when the reading crosses the threshold, then again on every further drop.")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }.toggleStyle(.switch)
             Toggle(isOn: $draft.lowBattery.dimLEDEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -311,6 +312,7 @@ struct PowerPane: View {
                     Text("Cut LED brightness in half to extend AA life. Doesn't touch flash.")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }.toggleStyle(.switch)
         }
     }
