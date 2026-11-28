@@ -51,3 +51,11 @@ solely to render an accurate diagram of the physical button layout for the
 remap UI. If Razer would prefer this asset not be redistributed, please
 file an issue and the maintainer will replace it with a hand-drawn
 diagram.
+
+## Product photo
+
+The mouse photo shown in the app is Razer's official product image. It is
+not included in this repository: the app downloads it from Razer's server
+(`apps.razer.com`, the same file Razer Synapse loads) on first launch and
+caches it locally. If the download fails, the bundled illustration
+(`Resources/mouse.png`) is used. The photo is © Razer Inc.

@@ -33,6 +33,7 @@ struct MouseDiagram: View {
 
     // Anchors captured at the moment a drag begins — we use translation +
     // start to avoid the "click makes it jump under the cursor" jitter.
+    @ObservedObject private var productImage = ProductImage.shared
     @State private var dragStartHotspot: [String: CGPoint] = [:]
     @State private var dragStartCallout: [String: CGPoint] = [:]
 
@@ -48,7 +49,7 @@ struct MouseDiagram: View {
         .scrollClick: AnchorLayout(anchor: CGPoint(x: 0.5433, y: 0.2642),
                                    callout: CGPoint(x: -0.1961, y: 0.20),  onLeft: true),
         // Small side button above Mouse Button 5.
-        .hypershift:  AnchorLayout(anchor: CGPoint(x: 0.2600, y: 0.3550),
+        .hypershift:  AnchorLayout(anchor: CGPoint(x: 0.2980, y: 0.3500),
                                    callout: CGPoint(x: -0.1961, y: 0.40),  onLeft: true),
         .mouseButton5:AnchorLayout(anchor: CGPoint(x: 0.2892, y: 0.4541),
                                    callout: CGPoint(x: -0.1961, y: 0.61),  onLeft: true),
@@ -144,14 +145,10 @@ struct MouseDiagram: View {
             }
         }
         .frame(minHeight: 380)
+        .onAppear { productImage.load() }
     }
 
-    private func mouseImage() -> NSImage? {
-        if let url = Bundle.main.url(forResource: "mouse", withExtension: "png") {
-            return NSImage(contentsOf: url)
-        }
-        return nil
-    }
+    private func mouseImage() -> NSImage? { productImage.mouse }
 
     private func normalizedHotspot(for btn: MouseButton, default fallback: CGPoint) -> CGPoint {
         if let o = hotspots[btn.rawValue] { return CGPoint(x: o.x, y: o.y) }

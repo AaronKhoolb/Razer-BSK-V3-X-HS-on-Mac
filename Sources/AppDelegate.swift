@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ProductImage.shared.load()
         NSApp.setActivationPolicy(.accessory)
         installMainMenu()
 

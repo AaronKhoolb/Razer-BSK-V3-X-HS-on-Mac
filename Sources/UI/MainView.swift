@@ -592,6 +592,7 @@ private struct RenameSheet: View {
 
 private struct SidebarHeader: View {
     @EnvironmentObject var status: Status
+    @ObservedObject private var productImage = ProductImage.shared
     // Centred vertical layout — the sidebar is 210 pt wide with 12 pt
     // padding on either side, so there's ~186 pt to work with. A more
     // premium look than a cramped horizontal row: a rounded product
@@ -618,6 +619,7 @@ private struct SidebarHeader: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .onAppear { productImage.load() }
     }
 
     /// Small pill under the product name: connection glyph + subtitle
@@ -640,8 +642,7 @@ private struct SidebarHeader: View {
     }
 
     @ViewBuilder private func mouseThumb() -> some View {
-        if let url = Bundle.main.url(forResource: "mouse", withExtension: "png"),
-           let img = NSImage(contentsOf: url) {
+        if let img = productImage.mouse {
             Image(nsImage: img).resizable().interpolation(.high).scaledToFit()
                 .padding(4)
         } else {
