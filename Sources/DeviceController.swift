@@ -1171,13 +1171,14 @@ final class DeviceController: ObservableObject {
     }
 
     private var lightsShouldBeOff: Bool {
-        let l = status.settings.lighting
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState,
+                                                           eventType: CGEventType(rawValue: ~0)!)
+        return Self.lightsShouldBeOff(status.settings.lighting, displayAsleep: displayAsleep, idleSeconds: idle)
+    }
+
+    nonisolated static func lightsShouldBeOff(_ l: LightingSettings, displayAsleep: Bool, idleSeconds: Double) -> Bool {
         if l.offWhenDisplayOff && displayAsleep { return true }
-        if l.offWhenIdle {
-            let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState,
-                                                               eventType: CGEventType(rawValue: ~0)!)
-            if idle >= Double(l.idleOffMinutes * 60) { return true }
-        }
+        if l.offWhenIdle && idleSeconds >= Double(l.idleOffMinutes * 60) { return true }
         return false
     }
 

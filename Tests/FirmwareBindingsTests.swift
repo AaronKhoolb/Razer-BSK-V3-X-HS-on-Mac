@@ -191,4 +191,15 @@ final class FirmwareBindingsTests: XCTestCase {
         XCTAssertEqual(Array(w[8..<18]), [0x01, 0x05, 0x00, 0x06, 0x05, 0x05, 0x01, 0x90, 0x01, 0x90])
         XCTAssertTrue(FirmwareBindings.hypershiftSupports(.sensitivity(.clutch(800))))
     }
+
+    func testSwitchOffLightingDecision() {
+        var l = LightingSettings()
+        XCTAssertFalse(DeviceController.lightsShouldBeOff(l, displayAsleep: true, idleSeconds: 9999))
+        l.offWhenDisplayOff = true
+        XCTAssertTrue(DeviceController.lightsShouldBeOff(l, displayAsleep: true, idleSeconds: 0))
+        XCTAssertFalse(DeviceController.lightsShouldBeOff(l, displayAsleep: false, idleSeconds: 9999))
+        l.offWhenIdle = true; l.idleOffMinutes = 2
+        XCTAssertFalse(DeviceController.lightsShouldBeOff(l, displayAsleep: false, idleSeconds: 119))
+        XCTAssertTrue(DeviceController.lightsShouldBeOff(l, displayAsleep: false, idleSeconds: 120))
+    }
 }
