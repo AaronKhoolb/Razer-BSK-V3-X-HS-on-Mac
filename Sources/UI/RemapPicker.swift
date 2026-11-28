@@ -101,7 +101,7 @@ struct RemapPicker: View {
             HStack(spacing: 0) {
                 CategoryList(selection: $selectedCategory,
                              categories: isHypershift ? PickerCategory.hypershiftCases : PickerCategory.allCases)
-                    .frame(width: 215)
+                    .frame(width: 200)
                 Divider().opacity(0.35)
                 ScrollView {
                     contentPane
@@ -125,7 +125,7 @@ struct RemapPicker: View {
                     .padding(.horizontal, 20).padding(.vertical, 8)
             }
         }
-        .frame(width: 800, height: 540)
+        .frame(width: 785, height: 540)
         // Sheets on macOS ship with their own opaque presentation
         // background — `.liquidGlassPanel()` alone can't override it.
         // `.liquidGlassSheet()` swaps that default material out for our
