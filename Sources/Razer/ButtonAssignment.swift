@@ -75,6 +75,11 @@ extension Razer {
         static let dpiCycleDown = FnBinding(fn: .dpi, data: [0x07])
         static let dpiUp = FnBinding(fn: .dpi, data: [0x01])
         static let dpiDown = FnBinding(fn: .dpi, data: [0x02])
+        /// Synapse DPI_Clutch: [5, x hi, x lo, y hi, y lo].
+        static func dpiClutch(_ dpi: Int) -> FnBinding {
+            let d = UInt16(max(100, min(18000, dpi)))
+            return .init(fn: .dpi, data: [0x05, UInt8(d >> 8), UInt8(d & 0xFF), UInt8(d >> 8), UInt8(d & 0xFF)])
+        }
 
         /// Synapse: interval = floor(1000 / keysPerSecond) ms, default 7/s.
         static func turboInterval(_ perSecond: Int) -> UInt16 {

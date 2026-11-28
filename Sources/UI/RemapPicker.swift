@@ -728,6 +728,24 @@ struct RemapPicker: View {
         }
     }
 
+    private var isClutch: Bool {
+        if case .sensitivity(.clutch) = current { return true }
+        return false
+    }
+    /// Current clutch DPI, or Synapse's default of 800.
+    private var clutchDPI: Int {
+        if case .sensitivity(.clutch(let d)) = current { return d }
+        return 800
+    }
+    /// Edits the value in place without closing the picker.
+    private func setClutch(_ raw: Int) {
+        let d = min(18000, max(100, Int((Double(raw) / 50).rounded()) * 50))
+        let a = ButtonAction.sensitivity(.clutch(d))
+        if isHypershift { draft.buttons.setHypershift(a, for: button) }
+        else { draft.buttons.set(a, for: button); ButtonMap.shared.apply(draft.buttons) }
+        SettingsStore.shared.updateActive { $0 = draft }
+    }
+
     private var sensitivityPane: some View {
         VStack(alignment: .leading, spacing: 8) {
             bigRow("Cycle to next DPI stage",
@@ -739,6 +757,28 @@ struct RemapPicker: View {
                    desc: "Move to the previous stage in the DPI list.",
                    isSelected: current == .sensitivity(.previousStage)) {
                 commit(.sensitivity(.previousStage))
+            }
+            bigRow("DPI Clutch",
+                   desc: "While held, the mouse switches to the DPI below and goes back on release.",
+                   isSelected: isClutch) {
+                commit(.sensitivity(.clutch(clutchDPI)))
+            }
+            if isClutch {
+                HStack(spacing: 10) {
+                    Text("Clutch DPI").font(.system(size: 12)).foregroundStyle(.secondary)
+                    TextField("", value: Binding(
+                        get: { clutchDPI },
+                        set: { setClutch($0) }
+                    ), format: .number)
+                        .textFieldStyle(.roundedBorder)
+                        .monospacedDigit()
+                        .frame(width: 80)
+                    Stepper("", value: Binding(get: { clutchDPI }, set: { setClutch($0) }),
+                            in: 100...18000, step: 50)
+                        .labelsHidden()
+                    Text("100 – 18000").font(.system(size: 10)).foregroundStyle(.tertiary)
+                }
+                .padding(.leading, 12)
             }
             Text("Go to a specific stage").font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary).padding(.top, 6)

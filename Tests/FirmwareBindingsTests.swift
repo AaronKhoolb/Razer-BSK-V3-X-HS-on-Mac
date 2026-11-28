@@ -182,4 +182,13 @@ final class FirmwareBindingsTests: XCTestCase {
         let w = Razer.lowPowerWrite(percent: 15)
         XCTAssertEqual(Array(w[5...7]), [0x01, 0x07, 0x01])
     }
+
+    func testDPIClutchMatchesSynapse() {
+        // Synapse DPI_Clutch 400: fnId 6, [05 01 90 01 90]; verified on the mouse.
+        let b = FirmwareBindings.binding(for: .sensitivity(.clutch(400)), turbo: .disabled)
+        XCTAssertEqual(b, Razer.FnBinding(fn: .dpi, data: [0x05, 0x01, 0x90, 0x01, 0x90]))
+        let w = Razer.buttonAssignmentWrite(button: .button5, binding: b!)
+        XCTAssertEqual(Array(w[8..<18]), [0x01, 0x05, 0x00, 0x06, 0x05, 0x05, 0x01, 0x90, 0x01, 0x90])
+        XCTAssertTrue(FirmwareBindings.hypershiftSupports(.sensitivity(.clutch(800))))
+    }
 }

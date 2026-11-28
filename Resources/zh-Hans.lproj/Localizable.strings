@@ -448,3 +448,6 @@
 "This action needs the app, so it can't go on the Hypershift layer." = "此动作需要由 App 执行，不能放在 Hypershift 层。";
 "Low Power Mode" = "低功耗模式";
 "When wireless, the mouse enters Low Power Mode below this battery level: tracking speed and sensor acceleration are reduced to save battery. Stored in the mouse." = "无线连接时，电量低于这个值鼠标会进入低功耗模式：降低追踪速度和传感器加速度以节省电量。设置保存在鼠标里。";
+"DPI Clutch" = "DPI 离合";
+"While held, the mouse switches to the DPI below and goes back on release." = "按住时鼠标切换到下面的 DPI，松开后恢复。";
+"Clutch DPI" = "离合 DPI";

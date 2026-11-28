@@ -59,12 +59,16 @@ enum SensitivityAction: Codable, Equatable, Hashable {
     case nextStage
     case previousStage
     case specificStage(Int)          // 1-based
+    /// Synapse's "DPI Clutch": while held, the mouse switches to this DPI
+    /// and goes back on release. Done by the firmware.
+    case clutch(Int)
 
     var label: String {
         switch self {
         case .nextStage:            return "Cycle to next DPI stage"
         case .previousStage:        return "Cycle to previous DPI stage"
         case .specificStage(let i): return "Go to DPI stage \(i)"
+        case .clutch(let d):        return "DPI Clutch (\(d) DPI)"
         }
     }
 }

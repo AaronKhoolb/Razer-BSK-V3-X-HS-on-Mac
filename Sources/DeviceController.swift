@@ -455,6 +455,7 @@ final class DeviceController: ObservableObject {
         case .nextStage:            next = cur == n ? 1 : cur + 1
         case .previousStage:        next = cur == 1 ? n : cur - 1
         case .specificStage(let i): next = min(max(1, i), n)
+        case .clutch:               return   // firmware-only
         }
         try? await setActiveStage(next)
     }

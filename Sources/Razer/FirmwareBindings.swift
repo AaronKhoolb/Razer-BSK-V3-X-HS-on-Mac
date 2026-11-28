@@ -143,6 +143,7 @@ enum FirmwareBindings {
             case .nextStage:      return .dpiCycleUp
             case .previousStage:  return .dpiCycleDown
             case .specificStage:  return nil
+            case .clutch(let d):  return .dpiClutch(d)
             }
         case .hypershiftKey:
             // Synapse's ModeButtonkey payload.
