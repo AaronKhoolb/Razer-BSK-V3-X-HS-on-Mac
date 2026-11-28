@@ -92,6 +92,26 @@ struct LightingSettings: Codable, Equatable {
     var effect: LightingEffect = .spectrum
     /// User-facing brightness (0-100). Mapped to 0-255 at write time.
     var brightness: Int = 100
+    /// Synapse "Switch off lighting": host-side, like in Synapse (it needs
+    /// the app running and is not stored in the mouse).
+    var offWhenDisplayOff: Bool = false
+    var offWhenIdle: Bool = false
+    /// 1…15 minutes, Synapse's range.
+    var idleOffMinutes: Int = 1
+
+    init(effect: LightingEffect = .spectrum, brightness: Int = 100) {
+        self.effect = effect
+        self.brightness = brightness
+    }
+    private enum CodingKeys: String, CodingKey { case effect, brightness, offWhenDisplayOff, offWhenIdle, idleOffMinutes }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        effect = try c.decodeIfPresent(LightingEffect.self, forKey: .effect) ?? .spectrum
+        brightness = try c.decodeIfPresent(Int.self, forKey: .brightness) ?? 100
+        offWhenDisplayOff = try c.decodeIfPresent(Bool.self, forKey: .offWhenDisplayOff) ?? false
+        offWhenIdle = try c.decodeIfPresent(Bool.self, forKey: .offWhenIdle) ?? false
+        idleOffMinutes = min(15, max(1, try c.decodeIfPresent(Int.self, forKey: .idleOffMinutes) ?? 1))
+    }
 }
 
 // ─── Scroll (system-side transform, transport-agnostic) ──────────────

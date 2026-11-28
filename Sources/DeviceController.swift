@@ -205,6 +205,7 @@ final class DeviceController: ObservableObject {
         wireHotplug()
         wireInput()
         wireSleepWake()
+        wireLightsOff()
         startPump()
         // GATT feeds smoothed battery on every peripheral update, on any
         // transport (dongle mode still gets updates if the mouse's BLE
@@ -1144,6 +1145,65 @@ final class DeviceController: ObservableObject {
     /// tells the truth ("Idle") until the next probe / GATT reading
     /// actually confirms the mouse is answering. Also drops obsolete
     /// in-flight tasks so we don't hammer the mouse the instant we wake.
+    // ─── Switch off lighting (Synapse: display off / idle) ──────────
+    //
+    // Host-side in Synapse too ("Razer Synapse must be running"). The LED
+    // is turned off with a RAM brightness write and restored the same way,
+    // so the stored brightness never changes.
+
+    private var displayAsleep = false
+    /// Whether the LED is currently held off by this feature.
+    private var lightsHeldOff = false
+    private var lightsOffTimer: Timer?
+
+    private func wireLightsOff() {
+        let nc = NSWorkspace.shared.notificationCenter
+        nc.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.displayAsleep = true; self?.updateLightsOff() }
+        }
+        nc.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.displayAsleep = false; self?.updateLightsOff() }
+        }
+        // Idle check. Cheap: one CoreGraphics query every 2 s.
+        lightsOffTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.updateLightsOff() }
+        }
+    }
+
+    private var lightsShouldBeOff: Bool {
+        let l = status.settings.lighting
+        if l.offWhenDisplayOff && displayAsleep { return true }
+        if l.offWhenIdle {
+            let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState,
+                                                               eventType: CGEventType(rawValue: ~0)!)
+            if idle >= Double(l.idleOffMinutes * 60) { return true }
+        }
+        return false
+    }
+
+    private var lightsOffBusy = false
+    private func updateLightsOff() {
+        let want = lightsShouldBeOff
+        guard want != lightsHeldOff, !lightsOffBusy, status.connection == .dongle else {
+            if status.connection != .dongle { lightsHeldOff = false }
+            return
+        }
+        lightsOffBusy = true
+        Task {
+            defer { self.lightsOffBusy = false }
+            // An asleep mouse has its LED off already; nothing to write.
+            if await self.service.mouseLinked() == false { return }
+            let target = want ? 0 : (self.lastDimmedBrightness ?? self.status.settings.lighting.brightness)
+            do {
+                try await self.service.setBrightnessPercent(target, storage: .ram)
+                self.lightsHeldOff = want
+                Log.info("switch-off lighting: LED \(want ? "off" : "restored to \(target)%") (display asleep=\(self.displayAsleep))")
+            } catch {
+                Log.debug(.hid, "switch-off lighting write failed: \(error)")
+            }
+        }
+    }
+
     private func wireSleepWake() {
         // Notification queue is `.main`, so these blocks run on the main
         // thread — but Swift concurrency can't infer that from an
@@ -1967,6 +2027,8 @@ final class DeviceController: ObservableObject {
     private func applyLowBatteryDim(target: Int) async {
         guard status.connection == .dongle else { return }
         if lastDimmedBrightness == target { return }
+        // LED is held off; remember the dim level for when it comes back.
+        if lightsHeldOff { lastDimmedBrightness = target; return }
         do {
             try await service.setBrightnessPercent(target, storage: .ram)
             lastDimmedBrightness = target
@@ -1980,7 +2042,7 @@ final class DeviceController: ObservableObject {
     /// don't spam flash — the value already lives on the mouse's onboard
     /// state; this just repaints the RAM copy.
     private func restoreLightingAfterLowBattery() async {
-        guard status.connection == .dongle else { return }
+        guard status.connection == .dongle, !lightsHeldOff else { return }
         let target = status.settings.lighting.brightness
         do {
             try await service.setBrightnessPercent(target, storage: .ram)

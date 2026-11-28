@@ -103,6 +103,33 @@ struct LightingPane: View {
             Text("Applies to the scroll wheel LED (the only light on this mouse).")
                 .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
         }
+
+        // Synapse's "SWITCH OFF LIGHTING". Host-side, as in Synapse.
+        Card(title: "Switch off lighting") {
+            Toggle(isOn: $draft.lighting.offWhenDisplayOff) {
+                Text("When display is turned off").font(.system(size: 13, weight: .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.toggleStyle(.switch)
+            Toggle(isOn: $draft.lighting.offWhenIdle) {
+                Text("When idle for (minutes)").font(.system(size: 13, weight: .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.toggleStyle(.switch)
+            HStack(spacing: 14) {
+                Text("\(draft.lighting.idleOffMinutes) min")
+                    .font(.system(size: 14, weight: .semibold))
+                    .monospacedDigit()
+                    .frame(width: 68, alignment: .leading)
+                Slider(value: Binding(
+                    get: { Double(draft.lighting.idleOffMinutes) },
+                    set: { draft.lighting.idleOffMinutes = Int($0.rounded()) }
+                ), in: 1...15,
+                       onEditingChanged: SliderCommitCoordinator.editingChanged)
+            }
+            .disabled(!draft.lighting.offWhenIdle)
+            .opacity(draft.lighting.offWhenIdle ? 1 : 0.45)
+            Text("Turns the LED off and back on when you return. Needs the app running and the HyperSpeed dongle, as in Synapse.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
+        }
     }
 
     // MARK: - Sections

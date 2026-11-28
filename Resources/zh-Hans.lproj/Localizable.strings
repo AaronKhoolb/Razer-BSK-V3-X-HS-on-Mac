@@ -451,3 +451,7 @@
 "DPI Clutch" = "DPI 离合";
 "While held, the mouse switches to the DPI below and goes back on release." = "按住时鼠标切换到下面的 DPI，松开后恢复。";
 "Clutch DPI" = "离合 DPI";
+"Switch off lighting" = "关闭灯光";
+"When display is turned off" = "显示器关闭时";
+"When idle for (minutes)" = "闲置一段时间后（分钟）";
+"Turns the LED off and back on when you return. Needs the app running and the HyperSpeed dongle, as in Synapse." = "关闭滚轮灯，你回来时自动打开。和 Synapse 一样，需要 App 在运行，并且通过 HyperSpeed 接收器连接。";
