@@ -419,6 +419,7 @@ struct DevicePane: View {
             Text("Applies after the app restarts.")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
         }
+        UpdatesCard()
         Card(title: "Utilities") {
             // Debug logging toggle. Sits above the utility buttons so
             // users investigating an issue see it before hitting "Show
@@ -763,35 +764,106 @@ private struct AccessibilityGate: View {
     @ObservedObject private var buttonMap = ButtonMap.shared
     var body: some View {
         if !buttonMap.accessibilityTrusted {
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.shield.fill")
-                            .foregroundStyle(.orange)
-                            .font(.system(size: 15))
-                        Text("Accessibility permission required")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    Text("Button remap and scroll enhancements need permission to inject events on your behalf.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                    Button {
-                        buttonMap.requestTrust()
-                    } label: {
-                        Text("Grant Accessibility")
-                            .font(.system(size: 13, weight: .medium))
-                            .padding(.horizontal, 12).padding(.vertical, 4)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Text("After granting, click Recheck below.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                    Button("Recheck") {
-                        buttonMap.refreshTrust()
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.tint)
-                    .font(.system(size: 12))
+            PermissionCard(
+                title: "Accessibility permission required",
+                detail: "Button remap and scroll enhancements need permission to inject events on your behalf.",
+                button: "Grant Accessibility",
+                action: { Permissions.shared.fixAccessibility() }
+            )
+        }
+    }
+}
+
+/// Shown above every pane while Input Monitoring is missing: without it the
+/// app can't talk to the dongle at all, so no pane works.
+struct InputMonitoringGate: View {
+    @ObservedObject private var permissions = Permissions.shared
+    var body: some View {
+        if !permissions.inputMonitoringGranted {
+            PermissionCard(
+                title: "Input Monitoring permission required",
+                detail: "Without it the app can't talk to the mouse over the dongle.",
+                button: "Grant Input Monitoring",
+                action: { Permissions.shared.fixInputMonitoring() }
+            )
+        }
+    }
+}
+
+/// The grant button clears this app's old permission record first, so it
+/// also fixes the case where System Settings shows the switch on but macOS
+/// still denies access (left over from a build with a different signature).
+private struct PermissionCard: View {
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey
+    let button: LocalizedStringKey
+    let action: () -> Void
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .foregroundStyle(.orange)
+                        .font(.system(size: 15))
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                Text(detail)
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: action) {
+                    Text(button)
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                Text("Then turn on BSK V3 X HS in the System Settings page that opens. If it is already on, turn it off and on again. The app picks up the change by itself.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// Version, update check and one-click install.
+private struct UpdatesCard: View {
+    @ObservedObject private var updater = Updater.shared
+    var body: some View {
+        Card(title: "Updates") {
+            HStack(spacing: 10) {
+                Text("Version \(Updater.currentVersion)").font(.system(size: 13, weight: .medium))
+                Spacer()
+                switch updater.state {
+                case .available(let r):
+                    Button("Install \(r.version)") { Task { await updater.install() } }
+                        .buttonStyle(.borderedProminent)
+                    Button("Release notes") { NSWorkspace.shared.open(r.pageURL) }
+                        .buttonStyle(.bordered)
+                case .checking, .installing:
+                    ProgressView().controlSize(.small)
+                default:
+                    Button("Check for updates") { Task { await updater.check() } }
+                        .buttonStyle(.bordered)
                 }
             }
+            Group {
+                switch updater.state {
+                case .upToDate:   Text("You have the latest version.")
+                case .installing: Text("Downloading and installing… The app restarts when it's done.")
+                case .available:  Text("Installing keeps your settings and macOS permissions.")
+                case .failed(let e): Text("Update failed: \(e)")
+                default: EmptyView()
+                }
+            }
+            .font(.system(size: 11)).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            Toggle("Check for updates automatically", isOn: Binding(
+                get: { updater.autoCheck },
+                set: { updater.autoCheck = $0; if $0 { updater.startAutomaticChecks() } }
+            ))
+            .font(.system(size: 13, weight: .medium))
+            .toggleStyle(.switch)
         }
     }
 }

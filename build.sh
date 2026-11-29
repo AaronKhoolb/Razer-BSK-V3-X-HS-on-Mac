@@ -50,6 +50,7 @@ done
 
 # Pick a stable code-signing identity so macOS TCC keeps permissions
 # (Input Monitoring, Accessibility) across rebuilds. Preference order:
+#   0) The project's "BSK V3 X HS Release" cert (maintainer only)
 #   1) An Apple Development / Apple Distribution cert (from Xcode)
 #   2) The self-signed "BSK V3 X HS Dev" cert (from setup-cert.sh)
 #   3) Ad-hoc (falls back — requires re-granting permissions per rebuild)
@@ -64,7 +65,16 @@ first_match() {
     }' <<<"$IDENTITIES"
 }
 
-if IDENTITY=$(first_match '"Apple Development: [^"]+"') && [ -n "$IDENTITY" ]; then
+# The release cert is self-signed and not trusted as a root, so `-v` (valid
+# only) hides it; look it up by its fixed SHA-1 instead. codesign accepts it.
+RELEASE_CERT_SHA1="A0B1A540DCD011B804F89A8D06CC7B2F2775472D"
+if /usr/bin/security find-identity -p codesigning | /usr/bin/grep -q "$RELEASE_CERT_SHA1"; then
+    IDENTITY="$RELEASE_CERT_SHA1"
+    # Same signer as the GitHub releases, so a local build and a release
+    # share one set of macOS permission grants and the in-app updater
+    # accepts either.
+    echo "→ Code signing with the project release certificate"
+elif IDENTITY=$(first_match '"Apple Development: [^"]+"') && [ -n "$IDENTITY" ]; then
     echo "→ Code signing with Apple Development identity"
 elif IDENTITY=$(first_match '"BSK V3 X HS Dev"') && [ -n "$IDENTITY" ]; then
     echo "→ Code signing with self-signed 'BSK V3 X HS Dev'"

@@ -39,8 +39,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             // Already up — just re-front it and reactivate. Skip the
             // repositioning pass so we don't yank the panel back to
             // saved origin if the user just dragged it somewhere.
-            w.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            bringToFront(w)
             return
         }
         show(anchor: button)
@@ -90,8 +89,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         w.setFrameOrigin(target)
         clampOnScreen()
         Log.info("panel show: final frame after setFrame=\(w.frame)")
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        // Dock icon while the panel is open, so the panel can be found again
+        // from the Dock or Cmd-Tab after switching to another app.
+        NSApp.setActivationPolicy(.regular)
+        bringToFront(w)
         Log.info("panel show: frame after makeKeyAndOrderFront=\(w.frame)")
         installOutsideClickMonitor()
         // Clear the programmatic-move gate after the runloop has drained
@@ -146,8 +147,18 @@ final class PanelController: NSObject, NSWindowDelegate {
         d.set(Double(p.y), forKey: originYKey)
     }
 
+    private func bringToFront(_ w: NSWindow) {
+        w.level = .floating
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Cmd-W / "Close Window". Also drops the Dock icon again.
+    func close() { hide() }
+
     private func hide() {
         window?.orderOut(nil)
+        NSApp.setActivationPolicy(.accessory)
         removeOutsideClickMonitor()
         controller.setPanelVisible(false)
     }
@@ -183,7 +194,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         ) { [weak self] _ in
             guard let self else { return }
             if Self.clickIsInMenuBar() { return }
-            self.hide()
+            // Clicked into another app: step back behind it instead of
+            // disappearing. The panel stays open and the Dock icon / Cmd-Tab
+            // brings it back (applicationShouldHandleReopen → toggle).
+            self.window?.level = .normal
         }
     }
 

@@ -114,10 +114,14 @@ Requires macOS 14 (Sonoma) or newer, Apple Silicon.
 Panels that need a missing permission show an in-app card with a
 "Grant" button that jumps to the right System Settings screen.
 
-If you build from source with `setup-cert.sh`, the code-signing
-identity stays stable across rebuilds and macOS keeps the permission
-grants. Ad-hoc-signed downloads get a new signing hash on each build,
-so you'd need to re-grant after re-signing.
+Releases from 0.5.1 on are signed with the same project certificate,
+so macOS keeps both permissions across updates. If a permission is
+stuck (System Settings shows it on but the app says it's missing,
+usually after updating from 0.5.0 or older), click the card's Grant
+button: it clears the stale record and asks again.
+
+The app checks GitHub for new releases and can install them in place
+(Device → Updates, or the menu bar menu).
 
 ---
 

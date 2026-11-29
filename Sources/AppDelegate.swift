@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         installMainMenu()
 
+        _ = Permissions.shared
         deviceController = DeviceController()
         panelController  = PanelController(status: deviceController.status, controller: deviceController)
         trayController = TrayController(
@@ -26,6 +27,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         )
         deviceController.start()
+        Updater.shared.startAutomaticChecks()
+    }
+
+    @objc func closePanel(_ sender: Any?) { panelController?.close() }
+
+    /// Coming back via Cmd-Tab: put the panel above other windows again.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if NSApp.activationPolicy() == .regular { panelController?.toggle(anchor: nil) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -64,6 +73,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: String(localized: "Select All"), action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
+
+        let windowItem = NSMenuItem(); root.addItem(windowItem)
+        let windowMenu = NSMenu(title: String(localized: "Window"))
+        let close = NSMenuItem(title: String(localized: "Close Window"),
+                               action: #selector(closePanel(_:)), keyEquivalent: "w")
+        close.target = self
+        windowMenu.addItem(close)
+        windowItem.submenu = windowMenu
 
         NSApp.mainMenu = root
     }

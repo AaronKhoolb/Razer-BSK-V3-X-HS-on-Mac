@@ -455,3 +455,26 @@
 "When display is turned off" = "显示器关闭时";
 "When idle for (minutes)" = "闲置一段时间后（分钟）";
 "Turns the LED off and back on when you return. Needs the app running and the HyperSpeed dongle, as in Synapse." = "关闭滚轮灯，你回来时自动打开。和 Synapse 一样，需要 App 在运行，并且通过 HyperSpeed 接收器连接。";
+
+/* Permissions */
+"Input Monitoring permission required" = "需要输入监控权限";
+"Without it the app can't talk to the mouse over the dongle." = "没有这项权限，App 无法通过接收器和鼠标通信。";
+"Grant Input Monitoring" = "授予输入监控权限";
+"Then turn on BSK V3 X HS in the System Settings page that opens. If it is already on, turn it off and on again. The app picks up the change by itself." = "然后在打开的系统设置页面里打开 BSK V3 X HS。如果已经是打开的，请关掉再重新打开。App 会自动识别，不用手动重启。";
+
+/* Window menu */
+"Window" = "窗口";
+"Close Window" = "关闭窗口";
+
+/* Updates */
+"Updates" = "更新";
+"Version %@" = "版本 %@";
+"Install %@" = "安装 %@";
+"Release notes" = "更新说明";
+"Check for updates" = "检查更新";
+"You have the latest version." = "已经是最新版本。";
+"Downloading and installing… The app restarts when it's done." = "正在下载并安装…完成后 App 会自动重启。";
+"Installing keeps your settings and macOS permissions." = "安装后设置和 macOS 权限都会保留。";
+"Update failed: %@" = "更新失败：%@";
+"Check for updates automatically" = "自动检查更新";
+"Install update %@" = "安装更新 %@";

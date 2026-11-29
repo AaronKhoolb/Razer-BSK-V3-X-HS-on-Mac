@@ -123,6 +123,7 @@ struct MainView: View {
                 Divider().opacity(0.3)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        InputMonitoringGate()
                         // Banner only appears on the Power pane over BT so
                         // users understand *why* the Idle-sleep card is
                         // locked. Every other visible pane on BT works

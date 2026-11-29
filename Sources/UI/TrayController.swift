@@ -165,6 +165,13 @@ final class TrayController: NSObject {
         open.image = openPanelIcon()
         menu.addItem(open)
 
+        if let r = Updater.shared.available {
+            let up = NSMenuItem(title: String(localized: "Install update \(r.version)"),
+                                action: #selector(fireInstallUpdate), keyEquivalent: "")
+            up.target = self
+            menu.addItem(up)
+        }
+
         menu.addItem(.separator())
 
         let quit = NSMenuItem(title: String(localized: "Quit"),
@@ -209,6 +216,8 @@ final class TrayController: NSObject {
     // MARK: - Menu actions
 
     @objc private func fireOpen() { actions.openPanel(statusItem.button) }
+
+    @objc private func fireInstallUpdate() { Task { await Updater.shared.install() } }
 
     @objc private func fireSwitchProfile(_ sender: NSMenuItem) {
         guard let s = sender.representedObject as? String,

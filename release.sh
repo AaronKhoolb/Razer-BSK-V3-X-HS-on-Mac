@@ -4,8 +4,9 @@
 #   dist/Razer-BSK-V3-X-HS-<ver>.dmg       — drag-to-Applications installer
 #
 # build.sh runs first so the shipping .app reflects the current source.
-# The .app is then re-signed ad-hoc so no personal Apple Dev identity
-# leaks into the public binary. The DMG itself is unsigned — end users
+# The .app is then re-signed with the project's fixed self-signed release
+# certificate (no personal identity; same signer every release so macOS
+# keeps permissions across updates). The DMG itself is unsigned — end users
 # can trust whatever's inside based on the .app's signature.
 set -euo pipefail
 
@@ -26,21 +27,29 @@ echo "→ Version: $VERSION"
 # stay in one place).
 bash build.sh
 
-# ─── Strip personal signing identity ──────────────────────────────
-# build.sh signs with whichever cert is first available on the machine
-# (Apple Dev → self-signed → ad-hoc). For a public release we want to
-# strip anything with personal contact info (Apple Dev certs embed the
-# developer's email) and drop back to ad-hoc so the binary is safe to
-# hand out. Users who want stable TCC across re-signs run setup-cert.sh
-# then codesign the .app themselves — see README.
+# ─── Sign with the release certificate ───────────────────────────
+# build.sh signs with whichever cert is first available on the machine;
+# an Apple Development cert embeds the developer's email, so the public
+# binary is re-signed with the self-signed "BSK V3 X HS Release" cert.
+#
+# It has to be the SAME certificate every release: macOS ties the
+# Accessibility / Input Monitoring grants to the signing requirement
+# (bundle id + certificate). Ad-hoc releases had a different cdhash each
+# time, so every update silently dropped both permissions. The in-app
+# updater also refuses a download that isn't signed by this cert.
+RELEASE_IDENTITY="BSK V3 X HS Release"
+RELEASE_CERT_SHA1="a0b1a540dcd011b804f89a8d06cc7b2f2775472d"
+if ! /usr/bin/security find-identity -p codesigning | /usr/bin/grep -qi "$RELEASE_CERT_SHA1"; then
+    echo "✗ Release certificate '$RELEASE_IDENTITY' ($RELEASE_CERT_SHA1) is not in the keychain." >&2
+    echo "  Import the maintainer's release-cert.p12; a new cert would break permissions for every user." >&2
+    exit 1
+fi
 BUILT_APP="build/${APP_NAME}.app"
-echo "→ Re-signing release binary with ad-hoc identity (no personal info)"
+echo "→ Re-signing release binary with '$RELEASE_IDENTITY'"
 # Strip AppleDouble sidecars again before re-signing. build.sh already did
 # this before *its* signature, but signing writes new files into the bundle
 # and on a non-native volume (exFAT / NTFS / SMB) each one immediately gets
-# a fresh `._<name>` twin. codesign then walks the bundle, finds
-# `Contents/MacOS/._BSKV3XHS`, and aborts with "Operation not permitted" —
-# which under `set -e` killed the release before any artifact was written.
+# a fresh `._<name>` twin, and codesign aborts with "Operation not permitted".
 strip_sidecars() {
     if command -v dot_clean >/dev/null 2>&1; then
         dot_clean -m "$1" 2>/dev/null || true
@@ -50,23 +59,23 @@ strip_sidecars() {
 strip_sidecars "$BUILT_APP"
 /usr/bin/codesign --remove-signature "$BUILT_APP" 2>/dev/null || true
 strip_sidecars "$BUILT_APP"
-/usr/bin/codesign --force --deep --sign - "$BUILT_APP"
-# Verify the ad-hoc signature took. A release binary that fails Gatekeeper's
-# basic integrity check reads to users as "app is damaged", so this must be
-# fatal rather than something they discover after downloading.
+/usr/bin/codesign --force --deep --sign "$RELEASE_CERT_SHA1" "$BUILT_APP"
 if ! /usr/bin/codesign --verify --deep --strict "$BUILT_APP"; then
-    echo "✗ Ad-hoc re-sign failed verification — refusing to package." >&2
+    echo "✗ Re-sign failed verification — refusing to package." >&2
     exit 1
 fi
-# Confirm the personal identity is actually gone: an Apple Development cert
-# embeds the developer's email, and the whole point of this step is to keep
-# that out of a public download.
-if /usr/bin/codesign -dvv "$BUILT_APP" 2>&1 | /usr/bin/grep -q '^Authority='; then
-    echo "✗ Release binary still carries a certificate chain — not shipping it." >&2
-    /usr/bin/codesign -dvv "$BUILT_APP" 2>&1 | /usr/bin/grep '^Authority=' >&2
+# The designated requirement must name the release cert and nothing personal.
+DR=$(/usr/bin/codesign -d -r- "$BUILT_APP" 2>&1)
+if ! /usr/bin/grep -qi "$RELEASE_CERT_SHA1" <<<"$DR"; then
+    echo "✗ Release binary is not signed by the release cert:" >&2
+    echo "$DR" >&2
     exit 1
 fi
-echo "→ Ad-hoc signature verified, no personal identity embedded"
+if /usr/bin/codesign -dvv "$BUILT_APP" 2>&1 | /usr/bin/grep '^Authority=' | /usr/bin/grep -vq "^Authority=$RELEASE_IDENTITY\$"; then
+    echo "✗ Release binary carries an unexpected certificate chain — not shipping it." >&2
+    exit 1
+fi
+echo "→ Signed with '$RELEASE_IDENTITY', no personal identity embedded"
 
 DIST_DIR="dist"
 mkdir -p "$DIST_DIR"
