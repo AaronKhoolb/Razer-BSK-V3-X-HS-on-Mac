@@ -32,6 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func closePanel(_ sender: Any?) { panelController?.close() }
 
+    /// Tells the permission watchdog this was a normal quit, not macOS
+    /// killing the app after a permission change.
+    func applicationWillTerminate(_ notification: Notification) {
+        Permissions.markCleanExit()
+    }
+
     /// Coming back via Cmd-Tab: put the panel above other windows again.
     func applicationDidBecomeActive(_ notification: Notification) {
         if NSApp.activationPolicy() == .regular { panelController?.toggle(anchor: nil) }

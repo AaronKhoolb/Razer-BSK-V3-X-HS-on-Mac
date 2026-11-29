@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import IOKit.hid
 import Security
+import Combine
 
 /// Live state of the two TCC permissions the app depends on, plus the
 /// recovery path for the case System Settings can't fix on its own.
@@ -28,12 +29,111 @@ final class Permissions: ObservableObject {
     /// open made without access stays useless after the grant, so a grant
     /// that arrives later is applied by relaunching.
     private let grantedAtLaunch: Bool
+    private let trustedAtLaunch = AXIsProcessTrusted()
     private var timer: Timer?
+    private var trustWatch: AnyCancellable?
+
+    /// Set before a relaunch that follows a `tccutil reset`: the next process
+    /// asks for both permissions. A request only shows a prompt from a
+    /// process that hasn't already been told "denied" — macOS caches the
+    /// answer per process, so asking again in the same process after the
+    /// reset silently returns false and never adds the app to the list.
+    private static let requestOnLaunchKey = "bskv3xhs.requestPermissionsOnLaunch"
 
     private init() {
         grantedAtLaunch = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
-        repairAfterSignatureChange()
+        if UserDefaults.standard.bool(forKey: Self.requestOnLaunchKey) {
+            UserDefaults.standard.removeObject(forKey: Self.requestOnLaunchKey)
+            requestBoth()
+        } else if repairAfterSignatureChange() {
+            return   // relaunching
+        }
         refresh()
+        if !grantedAtLaunch || !trustedAtLaunch { startWatchdog() }
+        // Granting Accessibility also gives the app Input Monitoring access,
+        // but only to processes started after the grant. When Input
+        // Monitoring was missing at launch, relaunch as soon as Accessibility
+        // is granted so the mouse connects without the user restarting.
+        trustWatch = ButtonMap.shared.$accessibilityTrusted
+            .removeDuplicates()
+            .dropFirst()
+            .filter { $0 }
+            .sink { [weak self] _ in
+                guard let self, !self.grantedAtLaunch else { return }
+                self.relaunch(reason: "Accessibility granted")
+            }
+    }
+
+    /// Turning a permission switch on in System Settings kills the app
+    /// outright (no quit event, no "Quit & Reopen" for a menu-bar app), and
+    /// nothing starts it again. While a permission is missing, a small
+    /// watchdog shell waits for this process to end and reopens the app,
+    /// unless it ended through a normal quit (`markCleanExit`) or died within
+    /// 10 s of starting (so a crash at launch can't loop).
+    ///
+    /// The watchdog runs as its own launchd job (`launchctl submit`). A
+    /// child process doesn't work: macOS ends the app's whole job, children
+    /// included.
+    private func startWatchdog() {
+        let label = "local.bskv3xhs.watchdog"
+        let script = """
+            start=$(date +%s)
+            while kill -0 "$1" 2>/dev/null; do sleep 0.5; done
+            if [ -e "$3" ]; then rm -f "$3"
+            elif [ $(( $(date +%s) - start )) -ge 10 ]; then sleep 1; /usr/bin/open "$2"
+            fi
+            /bin/launchctl remove "$4"
+            """
+        // Replace a watchdog left over from an earlier run.
+        run("/bin/launchctl", ["remove", label])
+        let ok = run("/bin/launchctl", ["submit", "-l", label, "--", "/bin/sh", "-c", script, "sh",
+                                        String(ProcessInfo.processInfo.processIdentifier),
+                                        Bundle.main.bundlePath, Self.cleanExitMarker.path, label])
+        if ok {
+            Log.info("permissions: watchdog started (reopens the app if macOS quits it after a grant)")
+        } else {
+            Log.warn("permissions: watchdog failed to start")
+        }
+    }
+
+    @discardableResult
+    private func run(_ tool: String, _ args: [String]) -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run(); p.waitUntilExit() } catch { return false }
+        return p.terminationStatus == 0
+    }
+
+    private static var cleanExitMarker: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("bskv3xhs-clean-exit-\(ProcessInfo.processInfo.processIdentifier)")
+    }
+
+    /// Called from applicationWillTerminate. macOS's "Quit & Reopen" after a
+    /// grant arrives as an ordinary quit, so a quit that follows a grant made
+    /// during this run is left for the watchdog to reopen. Any other quit is
+    /// final.
+    static func markCleanExit() {
+        guard !shared.grantedSinceLaunch else {
+            Log.info("permissions: quitting after a permission grant — watchdog will reopen the app")
+            return
+        }
+        FileManager.default.createFile(atPath: cleanExitMarker.path, contents: nil)
+    }
+
+    var grantedSinceLaunch: Bool {
+        (!grantedAtLaunch && IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted)
+            || (!trustedAtLaunch && AXIsProcessTrusted())
+    }
+
+    private func requestBoth() {
+        let im = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+        let opts = [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: true] as CFDictionary
+        let ax = AXIsProcessTrustedWithOptions(opts)
+        Log.info("permissions: requested after reset (inputMonitoring=\(im) accessibility=\(ax))")
     }
 
     private static let signatureKey = "bskv3xhs.lastSignature"
@@ -43,24 +143,23 @@ final class Permissions: ObservableObject {
     /// permission that is now missing is most likely a stale record, so
     /// clear it and ask again, without waiting for the user to notice.
     /// Runs once per signature; a later deliberate "deny" is left alone.
-    private func repairAfterSignatureChange() {
+    /// Returns true when it reset something and is relaunching.
+    private func repairAfterSignatureChange() -> Bool {
         let sig = Self.currentSignature()
         let d = UserDefaults.standard
         let last = d.string(forKey: Self.signatureKey)
         d.set(sig, forKey: Self.signatureKey)
         // No stored value = first launch of a build with this code (also the
         // upgrade from 0.5.0 and older, which never stored one).
-        guard last != sig else { return }
+        guard last != sig else { return false }
         Log.info("permissions: signature changed since last launch (\(last ?? "none") → \(sig))")
-        if !grantedAtLaunch {
-            resetRecord(service: "ListenEvent")
-            _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
-        }
-        if !AXIsProcessTrusted() {
-            resetRecord(service: "Accessibility")
-            let opts = [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(opts)
-        }
+        let ax = AXIsProcessTrusted()
+        guard !grantedAtLaunch || !ax else { return false }
+        if !grantedAtLaunch { resetRecord(service: "ListenEvent") }
+        if !ax { resetRecord(service: "Accessibility") }
+        UserDefaults.standard.set(true, forKey: Self.requestOnLaunchKey)
+        relaunch(reason: "cleared stale permission records")
+        return true
     }
 
     /// Designated requirement of the running app: bundle id + certificate
@@ -88,12 +187,12 @@ final class Permissions: ObservableObject {
         }
     }
 
+    /// This process already holds a cached "denied", so a request from it
+    /// can't prompt. Clear the record and ask from a fresh process instead.
     func fixInputMonitoring() {
         resetRecord(service: "ListenEvent")
-        let asked = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
-        Log.info("permissions: Input Monitoring re-requested (granted=\(asked))")
-        openSettings(anchor: "Privacy_ListenEvent")
-        refresh()
+        UserDefaults.standard.set(true, forKey: Self.requestOnLaunchKey)
+        relaunch(reason: "Grant Input Monitoring clicked")
     }
 
     func fixAccessibility() {
