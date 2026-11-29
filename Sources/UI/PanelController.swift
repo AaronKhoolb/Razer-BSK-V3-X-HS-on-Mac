@@ -89,9 +89,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         w.setFrameOrigin(target)
         clampOnScreen()
         Log.info("panel show: final frame after setFrame=\(w.frame)")
-        // Dock icon while the panel is open, so the panel can be found again
-        // from the Dock or Cmd-Tab after switching to another app.
-        NSApp.setActivationPolicy(.regular)
+        // Optional Dock icon while the panel is open, so the panel can be
+        // found again from the Dock or Cmd-Tab after switching apps.
+        if MenuBarPreference.showsInDock { NSApp.setActivationPolicy(.regular) }
         bringToFront(w)
         Log.info("panel show: frame after makeKeyAndOrderFront=\(w.frame)")
         installOutsideClickMonitor()
@@ -156,6 +156,13 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// Cmd-W / "Close Window". Also drops the Dock icon again.
     func close() { hide() }
 
+    /// Dock option flipped while the panel is open: apply it right away.
+    func dockPreferenceChanged() {
+        guard let w = window, w.isVisible else { return }
+        NSApp.setActivationPolicy(MenuBarPreference.showsInDock ? .regular : .accessory)
+        bringToFront(w)
+    }
+
     private func hide() {
         window?.orderOut(nil)
         NSApp.setActivationPolicy(.accessory)
@@ -194,10 +201,14 @@ final class PanelController: NSObject, NSWindowDelegate {
         ) { [weak self] _ in
             guard let self else { return }
             if Self.clickIsInMenuBar() { return }
-            // Clicked into another app: step back behind it instead of
-            // disappearing. The panel stays open and the Dock icon / Cmd-Tab
-            // brings it back (applicationShouldHandleReopen → toggle).
-            self.window?.level = .normal
+            // Clicked into another app. With the Dock option on, step back
+            // behind it and stay reachable from the Dock / Cmd-Tab; without
+            // it there'd be no way back except the menu bar, so hide.
+            if MenuBarPreference.showsInDock {
+                self.window?.level = .normal
+            } else {
+                self.hide()
+            }
         }
     }
 

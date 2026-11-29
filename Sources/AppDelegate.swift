@@ -28,7 +28,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         deviceController.start()
         Updater.shared.startAutomaticChecks()
+        dockObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = MenuBarPreference.showsInDock
+                guard now != self.lastDockPref else { return }
+                self.lastDockPref = now
+                self.panelController?.dockPreferenceChanged()
+            }
+        }
     }
+
+    private var dockObserver: NSObjectProtocol?
+    private var lastDockPref = MenuBarPreference.showsInDock
 
     @objc func closePanel(_ sender: Any?) { panelController?.close() }
 

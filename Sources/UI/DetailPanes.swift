@@ -325,16 +325,6 @@ struct PowerPane: View {
 struct DevicePane: View {
     @EnvironmentObject var status: Status
     @EnvironmentObject var controller: DeviceController
-    @ObservedObject private var loginItem = LoginItem.shared
-    @Binding var draft: AppSettings
-    /// Persistent toggle for `Log.debug(...)` output. Bound to the
-    /// same UserDefaults key `Log` reads on every debug call, so
-    /// flipping this takes effect immediately — no relaunch. Env var
-    /// `BSKV3XHS_DEBUG` (if set) overrides this at process start;
-    /// see `Log.debugOverriddenByEnv`.
-    @AppStorage(Log.debugPrefKey) private var debugLoggingEnabled = false
-    @AppStorage(MenuBarPreference.visibleKey) private var menuBarVisible = true
-    @AppStorage(MenuBarPreference.batteryKey) private var menuBarBatteryPercentage = true
 
     private var connectionLabel: String {
         switch status.connection {
@@ -362,111 +352,13 @@ struct DevicePane: View {
                     vendorReadValue(status.serial),
                     mono: status.serial != nil)
             InfoRow("Connection", connectionLabel)
-        }
-        Card(title: "Preferences") {
-            Toggle("Show in menu bar", isOn: $menuBarVisible)
-                .font(.system(size: 13, weight: .medium))
-                .toggleStyle(.switch)
-            Text("When hidden, open BSK V3 X HS again from Finder or Spotlight to access this panel.")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Toggle("Show battery percentage", isOn: $menuBarBatteryPercentage)
-                .font(.system(size: 13, weight: .medium))
-                .toggleStyle(.switch)
-                .disabled(!menuBarVisible)
-            Divider().opacity(0.4).padding(.vertical, 4)
-            Toggle(isOn: Binding(
-                get: { loginItem.isEnabled },
-                set: { loginItem.setEnabled($0) }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Launch at login").font(.system(size: 13, weight: .medium))
-                    Text("Start automatically at login.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-            }
-            .toggleStyle(.switch)
-            if let err = loginItem.lastError {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange).font(.system(size: 11))
-                    Text(err).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }.padding(.top, 4)
-            }
-            Divider().opacity(0.4).padding(.vertical, 4)
-            // Language picker. Each label stays in its own language so
-            // users can find their choice even when the current UI is in
-            // a language they don't read.
             HStack(spacing: 10) {
-                Text("Language").font(.system(size: 13, weight: .medium))
-                Spacer()
-                Picker("", selection: Binding(
-                    get: { LanguagePreference.current },
-                    set: { newValue in
-                        guard newValue != LanguagePreference.current else { return }
-                        LanguagePreference.set(newValue)
-                        promptLanguageRestart()
-                    }
-                )) {
-                    ForEach(LanguagePreference.Choice.allCases) { c in
-                        Text(LocalizedStringKey(c.label)).tag(c)
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 200)
-            }
-            Text("Applies after the app restarts.")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-        }
-        UpdatesCard()
-        Card(title: "Utilities") {
-            // Debug logging toggle. Sits above the utility buttons so
-            // users investigating an issue see it before hitting "Show
-            // log" — the flow is "enable debug → reproduce → show log
-            // → send to me". Grey when the env var override is in
-            // effect (flipping wouldn't do anything then).
-            Toggle(isOn: $debugLoggingEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Debug logging")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Records every button press, scroll tick, and Bluetooth state change to the log. Only enable while investigating a specific issue — the log grows fast.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .toggleStyle(.switch)
-            .disabled(Log.debugOverriddenByEnv)
-            if Log.debugOverriddenByEnv {
-                HStack(spacing: 6) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                    Text("Overridden by the BSKV3XHS_DEBUG environment variable this session.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Divider().opacity(0.4).padding(.vertical, 2)
-
-            // Two-column grid so every utility button ends up the same
-            // size, aligned on the same baselines, regardless of label
-            // length. Previous nested HStack layout had the buttons wrap
-            // asymmetrically at narrower widths and let a short label
-            // ("Show log") sit next to a wide one ("Copy device info")
-            // with a jagged right edge.
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
-                                GridItem(.flexible(), spacing: 10)],
-                      spacing: 10) {
                 Button {
                     Task { await controller.refresh() }
                 } label: {
                     Label("Refresh from mouse", systemImage: "arrow.clockwise")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
                 .disabled(status.connection == .none)
                 .help({
                     switch status.connection {
@@ -475,27 +367,6 @@ struct DevicePane: View {
                     case .none:      return LocalizedStringKey("Mouse not connected")
                     }
                 }())
-
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([SettingsStore.shared.fileURL])
-                } label: {
-                    Label("Show settings.json", systemImage: "folder")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-
-                Button { exportActiveProfile() } label: {
-                    Label("Export profile", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-
-                Button { importProfile() } label: {
-                    Label("Import profile", systemImage: "square.and.arrow.down")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-
                 Button {
                     let info = [
                         "Product: Razer Basilisk V3 X HyperSpeed",
@@ -511,37 +382,110 @@ struct DevicePane: View {
                     Label("Copy device info", systemImage: "doc.on.doc")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+            }
+            .buttonStyle(.bordered)
+            .padding(.top, 4)
+        }
+    }
+}
 
+/// The app's own settings, grouped like System Settings: what shows where,
+/// startup and language, updates, then troubleshooting.
+struct AppPane: View {
+    @ObservedObject private var loginItem = LoginItem.shared
+    @AppStorage(Log.debugPrefKey) private var debugLoggingEnabled = false
+    @AppStorage(MenuBarPreference.visibleKey) private var menuBarVisible = true
+    @AppStorage(MenuBarPreference.batteryKey) private var menuBarBatteryPercentage = true
+    @AppStorage(MenuBarPreference.dockKey) private var showInDock = false
+
+    var body: some View {
+        Card(title: "Menu bar and Dock") {
+            SettingToggle("Show in menu bar",
+                          detail: "When hidden, open BSK V3 X HS again from Finder or Spotlight to access this panel.",
+                          isOn: $menuBarVisible)
+            SettingToggle("Show battery percentage", isOn: $menuBarBatteryPercentage)
+                .disabled(!menuBarVisible)
+            SettingToggle("Show in Dock while the panel is open",
+                          detail: "The panel stays open when you switch apps. Return to it from the Dock or Cmd-Tab.",
+                          isOn: $showInDock)
+        }
+        Card(title: "General") {
+            SettingToggle("Launch at login", isOn: Binding(
+                get: { loginItem.isEnabled },
+                set: { loginItem.setEnabled($0) }
+            ))
+            if let err = loginItem.lastError {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange).font(.system(size: 11))
+                    Text(err).font(.system(size: 11)).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+            Divider().opacity(0.4)
+            // Each label stays in its own language so users can find their
+            // choice even when the current UI is in a language they don't read.
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Language").font(.system(size: 13, weight: .medium))
+                    Text("Applies after the app restarts.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { LanguagePreference.current },
+                    set: { newValue in
+                        guard newValue != LanguagePreference.current else { return }
+                        LanguagePreference.set(newValue)
+                        promptLanguageRestart()
+                    }
+                )) {
+                    ForEach(LanguagePreference.Choice.allCases) { c in
+                        Text(LocalizedStringKey(c.label)).tag(c)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+        UpdatesCard()
+        Card(title: "Troubleshooting") {
+            SettingToggle("Debug logging",
+                          detail: "Records every button press, scroll tick, and Bluetooth state change to the log. Only enable while investigating a specific issue — the log grows fast.",
+                          isOn: $debugLoggingEnabled)
+                .disabled(Log.debugOverriddenByEnv)
+            if Log.debugOverriddenByEnv {
+                Text("Overridden by the BSKV3XHS_DEBUG environment variable this session.")
+                    .font(.system(size: 10)).foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([Log.fileURL])
                 } label: {
-                    Label("Show log", systemImage: "text.magnifyingglass")
-                        .frame(maxWidth: .infinity)
+                    Label("Show log", systemImage: "text.magnifyingglass").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
-
                 Button {
                     Log.clear()
                 } label: {
-                    Label("Clear log", systemImage: "trash")
-                        .frame(maxWidth: .infinity)
+                    Label("Clear log", systemImage: "trash").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
                 .help("Wipe /tmp/bskv3xhs.log so the next repro starts fresh.")
-            }
-            Divider().padding(.vertical, 4)
-            Button(role: .destructive) {
-                NSApp.terminate(nil)
-            } label: {
-                Label("Quit", systemImage: "power")
-                    .frame(maxWidth: .infinity)
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([SettingsStore.shared.fileURL])
+                } label: {
+                    Label("Show settings.json", systemImage: "folder").frame(maxWidth: .infinity)
+                }
             }
             .buttonStyle(.bordered)
         }
+        Button(role: .destructive) {
+            NSApp.terminate(nil)
+        } label: {
+            Label("Quit BSK V3 X HS", systemImage: "power").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
     }
-
-    // MARK: - Import / Export
 
     /// Ask whether to relaunch now so the new language kicks in. Users
     /// who dismiss the prompt still see the change on the next natural
@@ -557,51 +501,27 @@ struct DevicePane: View {
             LanguagePreference.relaunch()
         }
     }
+}
 
-    /// Open NSSavePanel to write the active profile as JSON. Default file
-    /// name uses the profile name so users can recognize their export
-    /// later without opening the file.
-    private func exportActiveProfile() {
-        let store = SettingsStore.shared
-        let active = store.file.profiles.first(where: { $0.id == store.file.activeID })
-        let panel = NSSavePanel()
-        panel.title = String(localized: "Export profile")
-        panel.nameFieldStringValue = ((active?.name ?? "profile") + ".bskprofile.json")
-        panel.allowedContentTypes = [.json]
-        // Sheet from the current key window if one is up; NSSavePanel
-        // otherwise appears at screen-centre which reads as detached.
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let data = try store.exportActive()
-            try data.write(to: url, options: [.atomic])
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = String(localized: "Export failed")
-            alert.informativeText = error.localizedDescription
-            alert.alertStyle = .warning
-            alert.runModal()
-        }
+/// Switch row with an optional one-line explanation under the label.
+private struct SettingToggle: View {
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey?
+    @Binding var isOn: Bool
+    init(_ title: LocalizedStringKey, detail: LocalizedStringKey? = nil, isOn: Binding<Bool>) {
+        self.title = title; self.detail = detail; self._isOn = isOn
     }
-
-    /// Open NSOpenPanel, read the picked file, decode + add as a new
-    /// profile via SettingsStore.importProfile. Errors surface as an
-    /// NSAlert — user-driven action, so a modal is appropriate.
-    private func importProfile() {
-        let panel = NSOpenPanel()
-        panel.title = String(localized: "Import profile")
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let data = try Data(contentsOf: url)
-            try SettingsStore.shared.importProfile(from: data)
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = String(localized: "Import failed")
-            alert.informativeText = error.localizedDescription
-            alert.alertStyle = .warning
-            alert.runModal()
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .medium))
+                if let detail {
+                    Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            Toggle("", isOn: $isOn).labelsHidden().toggleStyle(.switch)
         }
     }
 }
@@ -858,12 +778,11 @@ private struct UpdatesCard: View {
             .font(.system(size: 11)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
-            Toggle("Check for updates automatically", isOn: Binding(
+            Divider().opacity(0.4)
+            SettingToggle("Check for updates automatically", isOn: Binding(
                 get: { updater.autoCheck },
                 set: { updater.autoCheck = $0; if $0 { updater.startAutomaticChecks() } }
             ))
-            .font(.system(size: 13, weight: .medium))
-            .toggleStyle(.switch)
         }
     }
 }

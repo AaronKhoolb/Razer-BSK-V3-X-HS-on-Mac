@@ -478,3 +478,17 @@
 "Update failed: %@" = "更新失败：%@";
 "Check for updates automatically" = "自动检查更新";
 "Install update %@" = "安装更新 %@";
+
+/* Dock option */
+"Show in Dock while the panel is open" = "面板打开时在 Dock 中显示";
+"The panel stays open when you switch apps. Return to it from the Dock or Cmd-Tab." = "切换到其他 App 时面板保持打开，可以从 Dock 或 Cmd-Tab 切回来。";
+
+/* App pane */
+"App" = "应用";
+"Hardware details" = "硬件信息";
+"Menu bar, updates, and troubleshooting" = "菜单栏、更新与故障排查";
+"Menu bar and Dock" = "菜单栏与 Dock";
+"General" = "通用";
+"Troubleshooting" = "故障排查";
+"Quit BSK V3 X HS" = "退出 BSK V3 X HS";
+"Follow system" = "跟随系统";

@@ -26,8 +26,67 @@ struct ProfilePane: View {
     }
 
     var body: some View {
-        Card(title: "Profiles") { profilesCardBody }
+        Card(title: "Profiles") {
+            profilesCardBody
+            HStack(spacing: 10) {
+                Button { importProfile() } label: {
+                    Label("Import profile", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                }
+                Button { exportActiveProfile() } label: {
+                    Label("Export profile", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.bordered)
+            .padding(.top, 4)
+        }
         Card(title: "Auto-switch") { autoSwitchCardBody }
+    }
+
+    /// Open NSSavePanel to write the active profile as JSON. Default file
+    /// name uses the profile name so users can recognize their export
+    /// later without opening the file.
+    private func exportActiveProfile() {
+        let store = SettingsStore.shared
+        let active = store.file.profiles.first(where: { $0.id == store.file.activeID })
+        let panel = NSSavePanel()
+        panel.title = String(localized: "Export profile")
+        panel.nameFieldStringValue = ((active?.name ?? "profile") + ".bskprofile.json")
+        panel.allowedContentTypes = [.json]
+        // Sheet from the current key window if one is up; NSSavePanel
+        // otherwise appears at screen-centre which reads as detached.
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try store.exportActive()
+            try data.write(to: url, options: [.atomic])
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Export failed")
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
+    }
+
+    /// Open NSOpenPanel, read the picked file, decode + add as a new
+    /// profile via SettingsStore.importProfile. Errors surface as an
+    /// NSAlert — user-driven action, so a modal is appropriate.
+    private func importProfile() {
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Import profile")
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            try SettingsStore.shared.importProfile(from: data)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Import failed")
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
     }
 
     // MARK: - Profiles list card

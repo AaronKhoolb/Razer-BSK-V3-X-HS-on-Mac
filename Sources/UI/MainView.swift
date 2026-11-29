@@ -4,7 +4,7 @@ import AppKit
 // ─── Sidebar sections ─────────────────────────────────────────────────
 
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case sensitivity, reporting, scroll, buttons, lighting, power, profile, device
+    case sensitivity, reporting, scroll, buttons, lighting, power, profile, device, app
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -16,6 +16,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .power:       return "Power"
         case .profile:     return "Profiles"
         case .device:      return "Device"
+        case .app:         return "App"
         }
     }
     var symbol: String {
@@ -28,6 +29,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .power:       return "battery.100"
         case .profile:     return "person.crop.circle.badge.checkmark"
         case .device:      return "info.circle"
+        case .app:         return "gearshape"
         }
     }
     /// Concise pane-header subtitle. Kept short — Synapse never explains
@@ -42,7 +44,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .lighting:    return "Scroll wheel LED"
         case .power:       return "Battery and idle sleep"
         case .profile:     return "Auto-switch by focused app"
-        case .device:      return "Hardware and utilities"
+        case .device:      return "Hardware details"
+        case .app:         return "Menu bar, updates, and troubleshooting"
         }
     }
 
@@ -55,7 +58,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         // Power reads battery from macOS's IORegistry over BT, so the
         // pane is partially usable — the idle-sleep card locks itself
         // internally when we're not on the dongle.
-        case .power, .scroll, .buttons, .profile, .device: return false
+        case .power, .scroll, .buttons, .profile, .device, .app: return false
         }
     }
 }
@@ -137,7 +140,8 @@ struct MainView: View {
                         case .scroll:      ScrollPane(draft: $draft)
                         case .power:       PowerPane(draft: $draft)
                         case .profile:     ProfilePane()
-                        case .device:      DevicePane(draft: $draft)
+                        case .device:      DevicePane()
+                        case .app:         AppPane()
                         case .buttons:     ButtonsPane(draft: $draft)
                         case .lighting:    LightingPane(draft: $draft)
                         case .none:        EmptyView()
