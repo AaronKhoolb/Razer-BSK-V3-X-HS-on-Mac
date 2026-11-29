@@ -507,3 +507,10 @@
 "When one of these apps comes to the front, %@ turns on." = "切换到下面任一 App 时，自动启用“%@”。";
 "In any other app, %@ (the default) is used. Change the default from a profile's … menu." = "在其他 App 中使用默认配置“%@”。可以在配置右侧的 … 菜单里更改默认。";
 "No default profile: in other apps the current profile stays on. Pick one with Use as default in a profile's … menu." = "没有默认配置：在其他 App 中保持当前配置。可以在配置右侧的 … 菜单里选“设为默认”。";
+
+/* App picker */
+"Open now" = "正在运行";
+"Search apps" = "搜索 App";
+"No matching apps." = "没有匹配的 App。";
+"Other…" = "其他…";
+"Pick an app from anywhere on disk" = "从磁盘上任意位置选择 App";

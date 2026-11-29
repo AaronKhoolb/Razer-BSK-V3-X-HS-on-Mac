@@ -20,6 +20,8 @@ struct ProfilePane: View {
     /// Profile pending deletion — shown via `.confirmationDialog` so a
     /// misclick doesn't wipe a carefully-tuned profile.
     @State private var pendingDelete: Profile? = nil
+    /// Profile the app picker is adding a trigger to.
+    @State private var pickingFor: UUID? = nil
 
     private var activeProfile: Profile? {
         store.file.profiles.first { $0.id == store.file.activeID }
@@ -45,7 +47,23 @@ struct ProfilePane: View {
         if let active = activeProfile {
             Card(title: "Auto-switch") { autoSwitchCardBody(active) }
         }
-        EmptyView()
+        // Host for the sheets and the delete dialog. Must be a real view:
+        // modifiers on EmptyView are dropped, so they'd never present.
+        Color.clear.frame(height: 0)
+            .sheet(item: $pickingFor) { pid in
+                AppPickerSheet(
+                    linked: Set(store.file.profiles.first { $0.id == pid }?.triggerBundleIDs ?? []),
+                    onPick: { key in
+                        store.addTriggerBundleID(key, to: pid)
+                        pickingFor = nil
+                    },
+                    onBrowse: {
+                        pickingFor = nil
+                        DispatchQueue.main.async { pickAppToAdd(profileID: pid) }
+                    },
+                    onCancel: { pickingFor = nil }
+                )
+            }
             .sheet(item: $renamingID) { id in
                 RenameProfileSheet(name: $renameDraft) { newName in
                     let trimmed = newName.trimmingCharacters(in: .whitespaces)
@@ -218,29 +236,12 @@ struct ProfilePane: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         triggerAppsList(for: active)
-        Menu {
-            Button {
-                pickAppToAdd(profileID: active.id)
-            } label: {
-                Label("Choose from Applications…", systemImage: "folder")
-            }
-            // For triggers that aren't the visible /Applications binary
-            // (Minecraft under a Java runtime, a Steam game): pick the
-            // process that's actually frontmost while playing.
-            let running = runningAppsForPicker()
-            if !running.isEmpty {
-                Menu("Choose from running…") {
-                    ForEach(running, id: \.key) { entry in
-                        Button(entry.name) { store.addTriggerBundleID(entry.key, to: active.id) }
-                    }
-                }
-            }
+        Button {
+            pickingFor = active.id
         } label: {
             Label("Add app", systemImage: "plus")
         }
-        .menuStyle(.button)
         .buttonStyle(.bordered)
-        .fixedSize()
         Divider().opacity(0.4)
         Text(defaultFootnote)
             .font(.system(size: 11))
@@ -360,34 +361,6 @@ struct ProfilePane: View {
                 .resizable().interpolation(.high).scaledToFit()
                 .opacity(0.6)
         }
-    }
-
-    /// Snapshot the currently-running apps for the "Choose from running…"
-    /// submenu. Each entry's `key` is what we'll store in the trigger
-    /// list — either the bundle identifier (preferred) or an
-    /// `exe:<executable-name>` fallback when the process has no bundle
-    /// (Java-based games opened by Prism/MultiMC, Electron dev builds,
-    /// Steam-launched binaries — Activity Monitor still shows them but
-    /// they never register a proper Info.plist). Deduped by key so
-    /// multiple Chrome helpers don't spam the menu.
-    private func runningAppsForPicker() -> [(key: String, name: String)] {
-        var seen = Set<String>()
-        return NSWorkspace.shared.runningApplications
-            .compactMap { app -> (key: String, name: String)? in
-                let key: String
-                if let bid = app.bundleIdentifier, !bid.isEmpty {
-                    key = bid
-                } else if let exe = app.executableURL?.lastPathComponent, !exe.isEmpty {
-                    key = "exe:\(exe)"
-                } else {
-                    return nil
-                }
-                let name = app.localizedName ?? key
-                guard !name.isEmpty, !seen.contains(key) else { return nil }
-                seen.insert(key)
-                return (key: key, name: name)
-            }
-            .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
     }
 
     /// Open NSOpenPanel scoped to /Applications so users pick apps
