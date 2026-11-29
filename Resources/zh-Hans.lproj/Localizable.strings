@@ -492,3 +492,18 @@
 "Troubleshooting" = "故障排查";
 "Quit BSK V3 X HS" = "退出 BSK V3 X HS";
 "Follow system" = "跟随系统";
+
+/* Profiles pane */
+"Import…" = "导入…";
+"Rename…" = "重命名…";
+"Duplicate" = "复制";
+"Export…" = "导出…";
+"Use as default" = "设为默认";
+"Stop using as default" = "取消默认";
+"Delete…" = "删除…";
+"Profile actions" = "配置操作";
+"Add app" = "添加 App";
+"No apps yet." = "还没有 App。";
+"When one of these apps comes to the front, %@ turns on." = "切换到下面任一 App 时，自动启用“%@”。";
+"In any other app, %@ (the default) is used. Change the default from a profile's … menu." = "在其他 App 中使用默认配置“%@”。可以在配置右侧的 … 菜单里更改默认。";
+"No default profile: in other apps the current profile stays on. Pick one with Use as default in a profile's … menu." = "没有默认配置：在其他 App 中保持当前配置。可以在配置右侧的 … 菜单里选“设为默认”。";

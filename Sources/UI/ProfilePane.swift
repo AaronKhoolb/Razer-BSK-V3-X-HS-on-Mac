@@ -27,188 +27,138 @@ struct ProfilePane: View {
 
     var body: some View {
         Card(title: "Profiles") {
-            profilesCardBody
-            HStack(spacing: 10) {
+            VStack(spacing: 2) {
+                ForEach(store.file.profiles) { p in profileRow(p) }
+            }
+            HStack(spacing: 8) {
+                Button {
+                    store.addProfile(name: suggestNewProfileName())
+                } label: { Label("New profile", systemImage: "plus") }
                 Button { importProfile() } label: {
-                    Label("Import profile", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                    Label("Import…", systemImage: "square.and.arrow.down")
                 }
-                Button { exportActiveProfile() } label: {
-                    Label("Export profile", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                }
+                Spacer()
             }
             .buttonStyle(.bordered)
             .padding(.top, 4)
         }
-        Card(title: "Auto-switch") { autoSwitchCardBody }
-    }
-
-    /// Open NSSavePanel to write the active profile as JSON. Default file
-    /// name uses the profile name so users can recognize their export
-    /// later without opening the file.
-    private func exportActiveProfile() {
-        let store = SettingsStore.shared
-        let active = store.file.profiles.first(where: { $0.id == store.file.activeID })
-        let panel = NSSavePanel()
-        panel.title = String(localized: "Export profile")
-        panel.nameFieldStringValue = ((active?.name ?? "profile") + ".bskprofile.json")
-        panel.allowedContentTypes = [.json]
-        // Sheet from the current key window if one is up; NSSavePanel
-        // otherwise appears at screen-centre which reads as detached.
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let data = try store.exportActive()
-            try data.write(to: url, options: [.atomic])
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = String(localized: "Export failed")
-            alert.informativeText = error.localizedDescription
-            alert.alertStyle = .warning
-            alert.runModal()
+        if let active = activeProfile {
+            Card(title: "Auto-switch") { autoSwitchCardBody(active) }
         }
-    }
-
-    /// Open NSOpenPanel, read the picked file, decode + add as a new
-    /// profile via SettingsStore.importProfile. Errors surface as an
-    /// NSAlert — user-driven action, so a modal is appropriate.
-    private func importProfile() {
-        let panel = NSOpenPanel()
-        panel.title = String(localized: "Import profile")
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let data = try Data(contentsOf: url)
-            try SettingsStore.shared.importProfile(from: data)
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = String(localized: "Import failed")
-            alert.informativeText = error.localizedDescription
-            alert.alertStyle = .warning
-            alert.runModal()
-        }
-    }
-
-    // MARK: - Profiles list card
-
-    @ViewBuilder
-    private var profilesCardBody: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(store.file.profiles) { p in
-                profileRow(p)
-                if p.id != store.file.profiles.last?.id {
-                    Divider().opacity(0.35).padding(.leading, 28)
-                }
+        EmptyView()
+            .sheet(item: $renamingID) { id in
+                RenameProfileSheet(name: $renameDraft) { newName in
+                    let trimmed = newName.trimmingCharacters(in: .whitespaces)
+                    if !trimmed.isEmpty { store.renameProfile(id, to: trimmed) }
+                    renamingID = nil
+                } onCancel: { renamingID = nil }
             }
-        }
-        HStack(spacing: 8) {
-            Button {
-                let name = suggestNewProfileName()
-                store.addProfile(name: name)
-            } label: { Label("New profile", systemImage: "plus") }
-            .buttonStyle(.bordered)
-
-            Button {
-                store.duplicateActive()
-            } label: { Label("Duplicate active", systemImage: "plus.square.on.square") }
-            .buttonStyle(.bordered)
-
-            Button {
-                if let a = activeProfile {
-                    renameDraft = a.name
-                    renamingID = a.id
+            .confirmationDialog(
+                pendingDelete.map { String(localized: "Delete profile \"\($0.name)\"?") } ?? "",
+                isPresented: Binding(
+                    get: { pendingDelete != nil },
+                    set: { if !$0 { pendingDelete = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingDelete
+            ) { profile in
+                Button("Delete", role: .destructive) {
+                    store.deleteProfile(profile.id)
+                    pendingDelete = nil
                 }
-            } label: { Label("Rename", systemImage: "pencil") }
-            .buttonStyle(.bordered)
-            .disabled(activeProfile == nil)
-
-            Spacer()
-
-            Button(role: .destructive) {
-                pendingDelete = activeProfile
-            } label: { Label("Delete active", systemImage: "trash") }
-            .buttonStyle(.bordered)
-            .disabled(store.file.profiles.count <= 1)
-        }
-        .padding(.top, 6)
-        .sheet(item: $renamingID) { id in
-            RenameProfileSheet(name: $renameDraft) { newName in
-                let trimmed = newName.trimmingCharacters(in: .whitespaces)
-                if !trimmed.isEmpty { store.renameProfile(id, to: trimmed) }
-                renamingID = nil
-            } onCancel: { renamingID = nil }
-        }
-        .confirmationDialog(
-            pendingDelete.map { String(localized: "Delete profile \"\($0.name)\"?") } ?? "",
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingDelete
-        ) { profile in
-            Button("Delete", role: .destructive) {
-                store.deleteProfile(profile.id)
-                pendingDelete = nil
+                Button("Cancel", role: .cancel) { pendingDelete = nil }
+            } message: { _ in
+                Text("This can't be undone. All settings on this profile will be lost.")
             }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-        } message: { _ in
-            Text("This can't be undone. All settings on this profile will be lost.")
-        }
     }
 
-    /// One profile row. Click activates. Row background flips to a
-    /// subtle accent wash when active so the state reads instantly
-    /// without hunting for the radio dot. Default chip on the right,
-    /// trigger-app count as a small footnote.
+    // MARK: - Profile list
+
+    /// One row per profile: click to make it active. Name, Default tag and
+    /// the linked apps' icons on the left; every per-profile action lives in
+    /// the "…" menu on the right, so the card has no row of global buttons
+    /// that act on whichever profile happens to be active.
     @ViewBuilder
     private func profileRow(_ p: Profile) -> some View {
         let isActive = (p.id == store.file.activeID)
         let isDefault = (p.id == store.file.defaultID)
-        Button {
-            store.setActive(p.id)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(isActive ? Color.accentColor : Color.secondary.opacity(0.6))
-                    .symbolRenderingMode(.hierarchical)
-                    .frame(width: 20, alignment: .center)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(p.name)
-                            .font(.system(size: 13, weight: isActive ? .semibold : .medium))
-                            .foregroundStyle(.primary)
-                        if isDefault {
-                            Text("Default")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Color.accentColor)
-                                .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(Capsule().fill(Color.accentColor.opacity(0.14)))
-                        }
+        HStack(spacing: 10) {
+            Button {
+                store.setActive(p.id)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(isActive ? Color.accentColor : Color.secondary.opacity(0.5))
+                        .frame(width: 18)
+                    Text(p.name)
+                        .font(.system(size: 13, weight: isActive ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if isDefault {
+                        Text("Default")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Capsule().fill(Color.secondary.opacity(0.15)))
                     }
-                    if !p.triggerBundleIDs.isEmpty {
-                        Text(p.triggerBundleIDs.count == 1
-                             ? "1 linked app"
-                             : "\(p.triggerBundleIDs.count) linked apps")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
-                            .monospacedDigit()
-                    }
+                    Spacer(minLength: 8)
+                    linkedAppIcons(p)
                 }
-                Spacer(minLength: 0)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 8)
-            .padding(.horizontal, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(isActive ? Color.accentColor.opacity(0.10) : Color.clear)
-            )
-            .hoverHighlight(cornerRadius: 8)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .hoverPointer()
+
+            Menu {
+                Button("Rename…") { renameDraft = p.name; renamingID = p.id }
+                Button("Duplicate") { store.duplicateProfile(p.id) }
+                Button("Export…") { exportProfile(p) }
+                Divider()
+                if isDefault {
+                    Button("Stop using as default") { store.setDefaultProfile(nil) }
+                } else {
+                    Button("Use as default") { store.setDefaultProfile(p.id) }
+                }
+                Divider()
+                Button("Delete…", role: .destructive) { pendingDelete = p }
+                    .disabled(store.file.profiles.count <= 1)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Profile actions")
         }
-        .buttonStyle(.plain)
-        .hoverPointer()
+        .padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isActive ? Color.accentColor.opacity(0.10) : Color.clear)
+        )
+        .hoverHighlight(cornerRadius: 8)
+    }
+
+    /// Up to four app icons, then "+N".
+    @ViewBuilder
+    private func linkedAppIcons(_ p: Profile) -> some View {
+        let ids = p.triggerBundleIDs
+        if !ids.isEmpty {
+            HStack(spacing: -4) {
+                ForEach(ids.prefix(4), id: \.self) { bid in
+                    appIcon(resolved: resolveApp(bid)).frame(width: 18, height: 18)
+                }
+                if ids.count > 4 {
+                    Text("+\(ids.count - 4)")
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                        .padding(.leading, 6)
+                }
+            }
+            .help(ids.map { resolveApp($0)?.name ?? $0 }.joined(separator: ", "))
+        }
     }
 
     private func suggestNewProfileName() -> String {
@@ -222,101 +172,87 @@ struct ProfilePane: View {
         return candidate
     }
 
+    // MARK: - Import / export
+
+    private func exportProfile(_ p: Profile) {
+        let panel = NSSavePanel()
+        panel.title = String(localized: "Export profile")
+        panel.nameFieldStringValue = p.name + ".bskprofile.json"
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try store.exportProfile(p.id).write(to: url, options: [.atomic])
+        } catch {
+            showError("Export failed", error)
+        }
+    }
+
+    private func importProfile() {
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Import profile")
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try store.importProfile(from: Data(contentsOf: url))
+        } catch {
+            showError("Import failed", error)
+        }
+    }
+
+    private func showError(_ title: String.LocalizationValue, _ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = String(localized: title)
+        alert.informativeText = error.localizedDescription
+        alert.alertStyle = .warning
+        alert.runModal()
+    }
+
     // MARK: - Auto-switch card
 
     @ViewBuilder
-    private var autoSwitchCardBody: some View {
-        Text("Bring an app to the front and this profile activates. Move to any app that's not linked, and the default profile takes over.")
+    private func autoSwitchCardBody(_ active: Profile) -> some View {
+        Text("When one of these apps comes to the front, \(active.name) turns on.")
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        triggerAppsList(for: active)
+        Menu {
+            Button {
+                pickAppToAdd(profileID: active.id)
+            } label: {
+                Label("Choose from Applications…", systemImage: "folder")
+            }
+            // For triggers that aren't the visible /Applications binary
+            // (Minecraft under a Java runtime, a Steam game): pick the
+            // process that's actually frontmost while playing.
+            let running = runningAppsForPicker()
+            if !running.isEmpty {
+                Menu("Choose from running…") {
+                    ForEach(running, id: \.key) { entry in
+                        Button(entry.name) { store.addTriggerBundleID(entry.key, to: active.id) }
+                    }
+                }
+            }
+        } label: {
+            Label("Add app", systemImage: "plus")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .fixedSize()
+        Divider().opacity(0.4)
+        Text(defaultFootnote)
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-
-        Divider().opacity(0.4).padding(.vertical, 2)
-
-        // Trigger apps for the CURRENTLY-ACTIVE profile. Users switch profile
-        // via the list above (or the sidebar picker) and edit its triggers
-        // here. Beats a per-row expander — one focus at a time is enough.
-        if let active = activeProfile {
-            HStack(spacing: 6) {
-                Text("Trigger apps for")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text(active.name)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.primary)
-            }
-            triggerAppsList(for: active)
-            HStack {
-                Menu {
-                    Button {
-                        pickAppToAdd(profileID: active.id)
-                    } label: {
-                        Label("Choose from Applications…", systemImage: "folder")
-                    }
-                    // Running-apps submenu — for cases where the trigger
-                    // isn't the visible /Applications binary (Minecraft
-                    // launched via a Java runtime, an Electron app whose
-                    // binary lives inside a package, a Steam game). The
-                    // user picks whichever process is actually frontmost
-                    // during gameplay so auto-switch picks it up.
-                    let running = runningAppsForPicker()
-                    if !running.isEmpty {
-                        Menu("Choose from running…") {
-                            ForEach(running, id: \.key) { entry in
-                                Button {
-                                    store.addTriggerBundleID(entry.key, to: active.id)
-                                } label: {
-                                    // Menu items don't render NSImages from
-                                    // Label automatically, so just show the
-                                    // localized name — icon shows up in the
-                                    // trigger list once linked.
-                                    Text(entry.name)
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    Label("Add app…", systemImage: "plus")
-                        .font(.system(size: 12))
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                Spacer()
-            }
-            .padding(.top, 4)
-        }
-
-        Divider().opacity(0.4).padding(.vertical, 6)
-
-        // Default-profile toggle. Reads cleanly as a single Toggle bound to
-        // "is the active profile the default?" — flipping on makes it so,
-        // flipping off clears the default entirely.
-        Toggle(isOn: Binding(
-            get: { store.file.defaultID != nil && store.file.defaultID == store.file.activeID },
-            set: { on in
-                if on { store.setDefaultProfile(store.file.activeID) }
-                else  { store.setDefaultProfile(nil) }
-            }
-        )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Use this profile as the default")
-                    .font(.system(size: 13, weight: .medium))
-                Text(defaultToggleSubtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .toggleStyle(.switch)
     }
 
-    private var defaultToggleSubtitle: LocalizedStringKey {
-        if let did = store.file.defaultID,
-           let d = store.file.profiles.first(where: { $0.id == did }),
-           did != store.file.activeID {
-            return "Currently defaulting to \(d.name)."
+    private var defaultFootnote: String {
+        if let did = store.file.defaultID, let d = store.file.profiles.first(where: { $0.id == did }) {
+            return String(localized: "In any other app, \(d.name) (the default) is used. Change the default from a profile's … menu.")
         }
-        return "Fallback when the focused app doesn't match any trigger list."
+        return String(localized: "No default profile: in other apps the current profile stays on. Pick one with Use as default in a profile's … menu.")
     }
 
     /// List of trigger-app rows for `profile`. Each row resolves the bundle
@@ -326,15 +262,10 @@ struct ProfilePane: View {
     @ViewBuilder
     private func triggerAppsList(for profile: Profile) -> some View {
         if profile.triggerBundleIDs.isEmpty {
-            HStack(spacing: 6) {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                Text("No apps linked yet. Add one below to make this profile activate on focus.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 2)
+            Text("No apps yet.")
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+                .padding(.vertical, 2)
         } else {
             VStack(spacing: 4) {
                 ForEach(profile.triggerBundleIDs, id: \.self) { bid in
@@ -418,9 +349,12 @@ struct ProfilePane: View {
                 .interpolation(.high)
                 .scaledToFit()
         } else {
-            Image(systemName: "questionmark.app.dashed")
-                .font(.system(size: 18))
-                .foregroundStyle(.tertiary)
+            // App not installed / not running right now: generic app icon.
+            Image(nsImage: NSWorkspace.shared.icon(for: .application))
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .opacity(0.6)
         }
     }
 

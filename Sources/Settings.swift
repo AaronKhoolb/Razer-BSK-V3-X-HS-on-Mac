@@ -456,8 +456,12 @@ final class SettingsStore: ObservableObject {
     /// — where cloning DPI/buttons/lighting/scroll all at once beats
     /// clicking through every pane on a fresh profile.
     @discardableResult
-    func duplicateActive() -> UUID? {
-        guard let source = file.profiles.first(where: { $0.id == file.activeID }) else { return nil }
+    func duplicateActive() -> UUID? { duplicateProfile(file.activeID) }
+
+    /// Copy any profile; the copy becomes active.
+    @discardableResult
+    func duplicateProfile(_ id: UUID) -> UUID? {
+        guard let source = file.profiles.first(where: { $0.id == id }) else { return nil }
         // Suggest "<name> copy" then " copy 2", " copy 3" — matching Finder's
         // duplicate-naming convention so users read it as familiar.
         let baseName = source.name + " copy"
@@ -558,8 +562,10 @@ final class SettingsStore: ObservableObject {
 
     /// Encode the currently-active profile for export. Returns raw JSON —
     /// callers decide where to write it (NSSavePanel, clipboard, etc).
-    func exportActive() throws -> Data {
-        guard let source = file.profiles.first(where: { $0.id == file.activeID }) else {
+    func exportActive() throws -> Data { try exportProfile(file.activeID) }
+
+    func exportProfile(_ id: UUID) throws -> Data {
+        guard let source = file.profiles.first(where: { $0.id == id }) else {
             throw ImportExportError.noActiveProfile
         }
         let wrapper = ProfileExport(
