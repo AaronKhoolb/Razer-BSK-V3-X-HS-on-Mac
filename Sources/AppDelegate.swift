@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ProductImage.shared.load()
-        NSApp.setActivationPolicy(.accessory)
+        PanelController.applyDockPreference()
         installMainMenu()
 
         _ = Permissions.shared
@@ -28,21 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         deviceController.start()
         Updater.shared.startAutomaticChecks()
-        dockObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let now = MenuBarPreference.showsInDock
-                guard now != self.lastDockPref else { return }
-                self.lastDockPref = now
-                self.panelController?.dockPreferenceChanged()
-            }
-        }
     }
-
-    private var dockObserver: NSObjectProtocol?
-    private var lastDockPref = MenuBarPreference.showsInDock
 
     @objc func closePanel(_ sender: Any?) { panelController?.close() }
 
@@ -53,9 +39,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Coming back via Cmd-Tab: put the panel above other windows again.
+    /// Cmd-Tab to the app (Dock option on) opens the panel. The activation
+    /// that comes with launching is skipped, so launch at login stays quiet.
     func applicationDidBecomeActive(_ notification: Notification) {
-        if NSApp.activationPolicy() == .regular { panelController?.toggle(anchor: nil) }
+        defer { launchActivationSeen = true }
+        guard launchActivationSeen, NSApp.activationPolicy() == .regular else { return }
+        panelController?.toggle(anchor: nil)
     }
+    private var launchActivationSeen = false
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         panelController?.toggle(anchor: nil)

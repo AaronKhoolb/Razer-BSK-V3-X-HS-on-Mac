@@ -89,9 +89,6 @@ final class PanelController: NSObject, NSWindowDelegate {
         w.setFrameOrigin(target)
         clampOnScreen()
         Log.info("panel show: final frame after setFrame=\(w.frame)")
-        // Optional Dock icon while the panel is open, so the panel can be
-        // found again from the Dock or Cmd-Tab after switching apps.
-        if MenuBarPreference.showsInDock { NSApp.setActivationPolicy(.regular) }
         bringToFront(w)
         Log.info("panel show: frame after makeKeyAndOrderFront=\(w.frame)")
         installOutsideClickMonitor()
@@ -153,19 +150,21 @@ final class PanelController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Cmd-W / "Close Window". Also drops the Dock icon again.
+    /// Cmd-W / "Close Window".
     func close() { hide() }
 
-    /// Dock option flipped while the panel is open: apply it right away.
-    func dockPreferenceChanged() {
-        guard let w = window, w.isVisible else { return }
+    /// Dock icon on or off. With it on, the icon stays while the app runs, so
+    /// the panel can be reopened from the Dock or Cmd-Tab after it closes.
+    static func applyDockPreference() {
         NSApp.setActivationPolicy(MenuBarPreference.showsInDock ? .regular : .accessory)
-        bringToFront(w)
+        // Changing the policy can drop activation; keep an open panel in front.
+        if NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeKey }) {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     private func hide() {
         window?.orderOut(nil)
-        NSApp.setActivationPolicy(.accessory)
         removeOutsideClickMonitor()
         controller.setPanelVisible(false)
     }
@@ -201,14 +200,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         ) { [weak self] _ in
             guard let self else { return }
             if Self.clickIsInMenuBar() { return }
-            // Clicked into another app. With the Dock option on, step back
-            // behind it and stay reachable from the Dock / Cmd-Tab; without
-            // it there'd be no way back except the menu bar, so hide.
-            if MenuBarPreference.showsInDock {
-                self.window?.level = .normal
-            } else {
-                self.hide()
-            }
+            // Clicked outside the panel: close it, like a menu bar popover.
+            self.hide()
         }
     }
 

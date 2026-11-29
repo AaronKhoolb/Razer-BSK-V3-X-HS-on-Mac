@@ -514,3 +514,5 @@
 "No matching apps." = "没有匹配的 App。";
 "Other…" = "其他…";
 "Pick an app from anywhere on disk" = "从磁盘上任意位置选择 App";
+"Show in Dock" = "在 Dock 中显示";
+"Open the panel from the Dock or Cmd-Tab." = "可以从 Dock 或 Cmd-Tab 打开面板。";

@@ -405,9 +405,10 @@ struct AppPane: View {
                           isOn: $menuBarVisible)
             SettingToggle("Show battery percentage", isOn: $menuBarBatteryPercentage)
                 .disabled(!menuBarVisible)
-            SettingToggle("Show in Dock while the panel is open",
-                          detail: "The panel stays open when you switch apps. Return to it from the Dock or Cmd-Tab.",
+            SettingToggle("Show in Dock",
+                          detail: "Open the panel from the Dock or Cmd-Tab.",
                           isOn: $showInDock)
+                .onChange(of: showInDock) { PanelController.applyDockPreference() }
         }
         Card(title: "General") {
             SettingToggle("Launch at login", isOn: Binding(

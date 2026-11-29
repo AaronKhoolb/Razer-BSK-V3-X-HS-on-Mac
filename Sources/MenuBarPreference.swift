@@ -9,8 +9,7 @@ enum MenuBarPreference {
         UserDefaults.standard.object(forKey: visibleKey) as? Bool ?? true
     }
 
-    /// Off by default: the panel behaves as before (hides when you click
-    /// into another app, no Dock icon).
+    /// Off by default: menu bar only, no Dock icon.
     static var showsInDock: Bool {
         UserDefaults.standard.bool(forKey: dockKey)
     }
