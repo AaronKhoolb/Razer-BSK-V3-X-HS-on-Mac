@@ -21,20 +21,15 @@ enum AppCatalog {
         var out: [String: PickableApp] = [:]
         let me = Bundle.main.bundleIdentifier
 
-        // PIDs that own an on-screen window: keeps a bare Java game, drops
-        // background agents like GamePolicyAgent.
-        let windowPIDs = Set(((CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                          kCGNullWindowID) as? [[String: Any]]) ?? [])
-            .filter { ($0[kCGWindowLayer as String] as? Int) == 0 }
-            .compactMap { $0[kCGWindowOwnerPID as String] as? pid_t })
-
         for app in NSWorkspace.shared.runningApplications {
             let key: String
             if let bid = app.bundleIdentifier, !bid.isEmpty, app.bundleURL?.pathExtension == "app" {
                 guard app.activationPolicy == .regular else { continue }
                 key = bid
             } else if let exe = app.executableURL?.lastPathComponent, !exe.isEmpty,
-                      windowPIDs.contains(app.processIdentifier) {
+                      // Dock-visible only: keeps a Java game (even on another
+                      // Space), drops background agents like GamePolicyAgent.
+                      app.activationPolicy == .regular {
                 key = "exe:\(exe)"
             } else { continue }
             guard key != me, !linked.contains(key) else { continue }
