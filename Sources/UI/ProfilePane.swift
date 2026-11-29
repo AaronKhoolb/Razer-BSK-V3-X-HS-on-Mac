@@ -312,48 +312,52 @@ struct ProfilePane: View {
         .selectableCard(selected: false, stroke: .always)
     }
 
-    /// Resolve a trigger key (bundle ID or `exe:<name>`) to a display
-    /// location + name.
+    /// Name and icon for a trigger key (bundle ID or `exe:<name>`).
     ///
-    ///  • Bundle-ID keys: look up in NSWorkspace's bundle registry.
-    ///    Returns nil when the app is uninstalled but still linked.
-    ///  • `exe:<name>` keys: look for a currently-running process with
-    ///    a matching executable name and use its icon + localized name.
-    ///    Falls back to a nil resolution if no such process is running
-    ///    — the row still renders (with the neutral glyph) and stays
-    ///    removable.
-    private func resolveApp(_ triggerKey: String) -> (url: URL, name: String)? {
-        if triggerKey.hasPrefix("exe:") {
-            let exe = String(triggerKey.dropFirst(4))
-            guard let match = NSWorkspace.shared.runningApplications.first(where: {
-                $0.executableURL?.lastPathComponent == exe
-            }), let url = match.executableURL else { return nil }
-            let name = match.localizedName ?? exe
-            return (url, name)
+    /// A running instance wins: its icon is the one shown in the Dock, which
+    /// for a launcher-started Java game (Minecraft via Prism) is the game's
+    /// icon set at runtime, not the generic `java` binary's. Otherwise fall
+    /// back to the installed app bundle, then to a generic app icon.
+    private func resolveApp(_ triggerKey: String) -> (icon: NSImage?, name: String)? {
+        let running = NSWorkspace.shared.runningApplications.filter { app in
+            if triggerKey.hasPrefix("exe:") {
+                return app.executableURL?.lastPathComponent == String(triggerKey.dropFirst(4))
+            }
+            return app.bundleIdentifier == triggerKey
         }
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: triggerKey),
+        // Several `java` processes may run (Gradle daemons, IDEs); prefer the
+        // one that has a Dock icon, i.e. the game window.
+        if let app = running.first(where: { $0.activationPolicy == .regular }) ?? running.first {
+            let dock = TriggerAppIcon.dockOverrides(pid: app.processIdentifier)
+            if let icon = dock.icon { TriggerAppIcon.store(icon, for: triggerKey) }
+            let name = dock.name ?? app.localizedName ?? String(triggerKey.split(separator: ":").last ?? "")
+            // A bare executable's own icon is the generic "exec" document;
+            // only a bundled app's icon means anything.
+            let own = app.bundleURL?.pathExtension == "app" ? app.icon : nil
+            return (dock.icon ?? own, name)
+        }
+        if triggerKey.hasPrefix("exe:") {
+            // Not running: show the icon cached the last time it was.
+            return (TriggerAppIcon.cached(for: triggerKey), String(triggerKey.dropFirst(4)))
+        }
+        guard
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: triggerKey),
               let bundle = Bundle(url: url) else { return nil }
         let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
                 ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
                 ?? url.deletingPathExtension().lastPathComponent
-        return (url, name)
+        return (NSWorkspace.shared.icon(forFile: url.path), name)
     }
 
-    /// AppKit icon for the row. Falls back to a neutral glyph when the
-    /// bundle isn't resolvable.
+    /// App icon, or a dimmed generic app icon when the app isn't installed
+    /// or running right now.
     @ViewBuilder
-    private func appIcon(resolved: (url: URL, name: String)?) -> some View {
-        if let url = resolved?.url {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
+    private func appIcon(resolved: (icon: NSImage?, name: String)?) -> some View {
+        if let icon = resolved?.icon {
+            Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
         } else {
-            // App not installed / not running right now: generic app icon.
             Image(nsImage: NSWorkspace.shared.icon(for: .application))
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
+                .resizable().interpolation(.high).scaledToFit()
                 .opacity(0.6)
         }
     }
