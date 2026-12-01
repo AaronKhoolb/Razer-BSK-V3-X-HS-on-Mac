@@ -231,22 +231,40 @@ struct ProfilePane: View {
 
     @ViewBuilder
     private func autoSwitchCardBody(_ active: Profile) -> some View {
-        Text("When one of these apps comes to the front, \(active.name) turns on.")
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-        triggerAppsList(for: active)
-        Button {
-            pickingFor = active.id
-        } label: {
-            Label("Add app", systemImage: "plus")
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Switch profiles automatically").font(.system(size: 13, weight: .medium))
+                Text(store.file.autoSwitch
+                     ? "The app in front picks the profile."
+                     : "Off: the profile only changes when you pick one.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Toggle("", isOn: Binding(get: { store.file.autoSwitch },
+                                     set: { store.setAutoSwitch($0) }))
+                .labelsHidden().toggleStyle(.switch)
         }
-        .buttonStyle(.bordered)
         Divider().opacity(0.4)
-        Text(defaultFootnote)
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+        Group {
+            Text("When one of these apps comes to the front, \(active.name) turns on.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            triggerAppsList(for: active)
+            Button {
+                pickingFor = active.id
+            } label: {
+                Label("Add app", systemImage: "plus")
+            }
+            .buttonStyle(.bordered)
+            Divider().opacity(0.4)
+            Text(defaultFootnote)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .opacity(store.file.autoSwitch ? 1 : 0.45)
     }
 
     private var defaultFootnote: String {

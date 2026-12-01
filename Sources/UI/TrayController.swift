@@ -152,6 +152,12 @@ final class TrayController: NSObject {
                 if p.id == store.file.activeID { item.state = .on }
                 sub.addItem(item)
             }
+            sub.addItem(.separator())
+            let auto = NSMenuItem(title: String(localized: "Switch automatically"),
+                                  action: #selector(fireToggleAutoSwitch), keyEquivalent: "")
+            auto.target = self
+            auto.state = store.file.autoSwitch ? .on : .off
+            sub.addItem(auto)
             profileItem.submenu = sub
             menu.addItem(profileItem)
         }
@@ -218,6 +224,10 @@ final class TrayController: NSObject {
     @objc private func fireOpen() { actions.openPanel(statusItem.button) }
 
     @objc private func fireInstallUpdate() { Task { await Updater.shared.install() } }
+
+    @objc private func fireToggleAutoSwitch() {
+        SettingsStore.shared.setAutoSwitch(!SettingsStore.shared.file.autoSwitch)
+    }
 
     @objc private func fireSwitchProfile(_ sender: NSMenuItem) {
         guard let s = sender.representedObject as? String,

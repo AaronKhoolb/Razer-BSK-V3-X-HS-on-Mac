@@ -306,6 +306,18 @@ final class DeviceController: ObservableObject {
             }
         }
         appSwitchWatcher.start()
+
+        // Turning auto-switch back on applies the rule for whatever app is
+        // in front right now.
+        SettingsStore.shared.$file
+            .map(\.autoSwitch)
+            .removeDuplicates()
+            .dropFirst()
+            .filter { $0 }
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.appSwitchWatcher.reportCurrent() }
+            }
+            .store(in: &cancellables)
     }
 
     /// Auto-switch driver. Called from `AppSwitchWatcher` on every focused-
@@ -326,6 +338,8 @@ final class DeviceController: ObservableObject {
     /// pointless `setActive` writes.
     private func handleFocusedApp(_ identity: FocusedAppIdentity) {
         let file = SettingsStore.shared.file
+        // Manual mode: only the user changes the profile.
+        guard file.autoSwitch else { return }
         // Trigger list entries can be:
         //   • a plain bundle identifier          — matches when the
         //     focused app's `bundleIdentifier` equals the entry

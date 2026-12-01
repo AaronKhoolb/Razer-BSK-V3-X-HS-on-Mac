@@ -470,6 +470,9 @@ private struct ProfilePicker: View {
                     }
                 }
             }
+            Toggle("Switch automatically", isOn: Binding(
+                get: { store.file.autoSwitch },
+                set: { store.setAutoSwitch($0) }))
             Divider()
             Button {
                 let name = "Profile \(store.file.profiles.count + 1)"

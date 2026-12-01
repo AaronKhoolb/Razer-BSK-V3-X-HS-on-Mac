@@ -60,7 +60,7 @@ final class AppSwitchWatcher {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             let identity = Self.identity(for: app)
             if let bid = identity.bundleID, bid == self.excludeBundleID { return }
-            self.onFocusChange?(identity)
+            self.report(identity)
         }
 
         // Also listen for launch/terminate so the watcher can seed the
@@ -77,7 +77,7 @@ final class AppSwitchWatcher {
             guard let self else { return }
             let identity = Self.identity(for: NSWorkspace.shared.frontmostApplication)
             if let bid = identity.bundleID, bid == self.excludeBundleID { return }
-            self.onFocusChange?(identity)
+            self.report(identity)
         }
 
         // Seed with the current frontmost so a profile bound to the app
@@ -89,8 +89,27 @@ final class AppSwitchWatcher {
             guard let self else { return }
             let identity = Self.identity(for: NSWorkspace.shared.frontmostApplication)
             if let bid = identity.bundleID, bid == self.excludeBundleID { return }
-            self.onFocusChange?(identity)
+            self.report(identity)
         }
+    }
+
+    /// Report the current frontmost app again (used when auto-switch is
+    /// turned back on, so the right profile applies without an app switch).
+    /// The panel itself is usually in front when that happens, so this
+    /// replays the last other app that had focus.
+    func reportCurrent() {
+        let identity = Self.identity(for: NSWorkspace.shared.frontmostApplication)
+        if let bid = identity.bundleID, bid == excludeBundleID {
+            if let last = lastReported { onFocusChange?(last) }
+            return
+        }
+        report(identity)
+    }
+
+    private var lastReported: FocusedAppIdentity?
+    private func report(_ identity: FocusedAppIdentity) {
+        lastReported = identity
+        onFocusChange?(identity)
     }
 
     func stop() {

@@ -521,3 +521,9 @@
 "Menu bar only." = "只显示在菜单栏。";
 "The Dock icon appears while the panel is open and goes away when it closes." = "面板打开时显示 Dock 图标，关闭面板后图标消失。";
 "The Dock icon stays while the app runs in the background. Open the panel from the Dock or Cmd-Tab." = "App 在后台运行时 Dock 图标一直显示，可以从 Dock 或 Cmd-Tab 打开面板。";
+
+/* Auto / manual profile switching */
+"Switch profiles automatically" = "自动切换配置文件";
+"Switch automatically" = "自动切换";
+"The app in front picks the profile." = "根据前台的 App 切换配置文件。";
+"Off: the profile only changes when you pick one." = "已关闭：只有你手动选择时才会切换配置文件。";

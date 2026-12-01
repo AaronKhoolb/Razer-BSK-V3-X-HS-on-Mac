@@ -283,18 +283,24 @@ struct SettingsFile: Codable, Equatable {
     var profiles: [Profile]
     var activeID: UUID
     var defaultID: UUID? = nil
+    /// true: the focused app picks the profile (trigger apps + default).
+    /// false: the profile only changes when the user picks one. Files from
+    /// before this option decode as true, which is how they behaved.
+    var autoSwitch: Bool = true
 
-    private enum CodingKeys: String, CodingKey { case profiles, activeID, defaultID }
-    init(profiles: [Profile], activeID: UUID, defaultID: UUID? = nil) {
+    private enum CodingKeys: String, CodingKey { case profiles, activeID, defaultID, autoSwitch }
+    init(profiles: [Profile], activeID: UUID, defaultID: UUID? = nil, autoSwitch: Bool = true) {
         self.profiles = profiles
         self.activeID = activeID
         self.defaultID = defaultID
+        self.autoSwitch = autoSwitch
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         profiles = try c.decode([Profile].self, forKey: .profiles)
         activeID = try c.decode(UUID.self, forKey: .activeID)
         defaultID = try c.decodeIfPresent(UUID.self, forKey: .defaultID)
+        autoSwitch = try c.decodeIfPresent(Bool.self, forKey: .autoSwitch) ?? true
     }
 }
 
@@ -536,6 +542,13 @@ final class SettingsStore: ObservableObject {
         let before = file.profiles[idx].triggerBundleIDs.count
         file.profiles[idx].triggerBundleIDs.removeAll { $0 == bundleID }
         if file.profiles[idx].triggerBundleIDs.count != before { save() }
+    }
+
+    /// Auto (focused app picks the profile) or manual.
+    func setAutoSwitch(_ on: Bool) {
+        guard file.autoSwitch != on else { return }
+        file.autoSwitch = on
+        save()
     }
 
     /// Mark a profile as the default (returned to when no auto-switch rule
