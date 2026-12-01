@@ -63,26 +63,12 @@ private struct DPIStageRow: View {
                               scrub: $xScrub)
             }
 
-            HStack(spacing: 6) {
-                StageIconButton(symbol: "minus", enabled: canRemove,
-                                help: "Remove this stage", action: removeSelf)
-                StageIconButton(symbol: "plus", enabled: dpi.stages.count < 5,
-                                help: "Add a stage after this one", action: insertAfter)
-            }
+            StageIconButton(symbol: "trash", enabled: canRemove,
+                            help: "Remove this stage", action: removeSelf)
         }
         .padding(.horizontal, DS.s4)
         .padding(.vertical, 6)
         .frame(minHeight: dpi.xyIndependent ? 64 : 44)
-    }
-
-    /// New stage right after this one, starting at this stage's DPI.
-    private func insertAfter() {
-        let target = idx
-        DispatchQueue.main.async {
-            guard dpi.stages.count < 5, dpi.stages.indices.contains(target) else { return }
-            dpi.stages.insert(dpi.stages[target], at: target + 1)
-            if dpi.activeStage > target + 1 { dpi.activeStage += 1 }
-        }
     }
 
     private func activate() {
@@ -232,7 +218,7 @@ private struct DPIAxisEditor: View {
     }
 }
 
-/// Small round +/− button at the end of a stage row. Neutral grey with a
+/// Small round delete button at the end of a stage row. Neutral grey with a
 /// slightly darker fill on hover, like System Settings' list buttons.
 private struct StageIconButton: View {
     let symbol: String
@@ -244,9 +230,9 @@ private struct StageIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12, weight: .regular))
                 .foregroundStyle(.secondary)
-                .frame(width: 24, height: 24)
+                .frame(width: 26, height: 26)
                 .background(Circle().fill(Color.primary.opacity(isHovered && enabled ? 0.12 : 0.06)))
                 .contentShape(Circle())
                 .animation(.easeOut(duration: 0.12), value: isHovered)

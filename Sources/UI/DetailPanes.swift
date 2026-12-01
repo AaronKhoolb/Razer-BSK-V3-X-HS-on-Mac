@@ -12,8 +12,14 @@ struct SensitivityPane: View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsGroup("Sensitivity stages") {
                 DPIStagesList(dpi: $dpi)
+                SettingRow("\(dpi.stages.count) of 5 stages") {
+                    Button(action: addStage) {
+                        Label("Add Stage", systemImage: "plus").frame(minWidth: 96)
+                    }
+                    .disabled(dpi.stages.count >= 5)
+                }
             }
-            GroupFootnote("Click a stage to make it active. The DPI button on the mouse cycles through them. Up to 5 stages.")
+            GroupFootnote("Click a stage to make it active. The DPI button on the mouse cycles through them.")
         }
         SettingsGroup {
             SettingRow("Separate X and Y sensitivity", isOn: Binding(
@@ -29,6 +35,11 @@ struct SensitivityPane: View {
                 }
             ))
         }
+    }
+    private func addStage() {
+        guard dpi.stages.count < 5 else { return }
+        let last = dpi.stages.last.map { max($0.x, $0.y) } ?? 1600
+        dpi.stages.append(DPIStageValue(x: last, y: last))
     }
 }
 
