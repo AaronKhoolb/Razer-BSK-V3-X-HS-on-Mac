@@ -40,7 +40,7 @@ struct SensitivityPane: View {
                 Text("Enable X-Y Sensitivity")
                     .font(.system(size: 13))
             }
-            .toggleStyle(.switch).controlSize(.small)
+            .toggleStyle(.rowSwitch)
         }
     }
     private func addStage() {
@@ -93,14 +93,14 @@ struct ScrollPane: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch).controlSize(.small)
+            .toggleStyle(.rowSwitch)
         }
         Group {
             Card(title: "Direction") {
                 Toggle("Reverse vertical scroll", isOn: $draft.scroll.reverseVertical)
-                    .toggleStyle(.switch).controlSize(.small)
+                    .toggleStyle(.rowSwitch)
                 Toggle("Reverse horizontal scroll", isOn: $draft.scroll.reverseHorizontal)
-                    .toggleStyle(.switch).controlSize(.small)
+                    .toggleStyle(.rowSwitch)
                 Text("Pairs with macOS's Natural scrolling — wheel goes Windows-style, trackpad stays natural.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 2)
             }
@@ -128,7 +128,7 @@ struct ScrollPane: View {
                         Text("Turns each notch into a short glide. Off keeps raw steps.")
                             .font(.system(size: 11)).foregroundStyle(.secondary)
                     }
-                }.toggleStyle(.switch).controlSize(.small)
+                }.toggleStyle(.rowSwitch)
                 HStack(spacing: 16) {
                     Text(String(format: "%d%%", Int((draft.scroll.smoothness * 100).rounded())))
                         .font(.system(size: 14, weight: .semibold))
@@ -299,7 +299,7 @@ struct PowerPane: View {
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch).controlSize(.small)
+            }.toggleStyle(.rowSwitch)
             Toggle(isOn: $draft.lowBattery.dimLEDEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Dim LED at threshold").font(.system(size: 13, weight: .medium))
@@ -307,7 +307,7 @@ struct PowerPane: View {
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch).controlSize(.small)
+            }.toggleStyle(.rowSwitch)
         }
     }
     private var fill: Color {

@@ -1,10 +1,80 @@
 import SwiftUI
 import AppKit
 
-/// Capsule track with a white thumb that slides to the selected option —
-/// the control Find My uses for People / Devices / Items / Me. Replaces
-/// NSSegmentedControl across the app.
+/// Capsule track with a white thumb that slides to the selected option,
+/// like Find My's People / Devices / Items / Me switcher.
+///
+/// macOS 27: the system's own control — NSSegmentedControl with
+/// `role = .tabs` and `borderShape = .capsule`, which AppKit draws as a
+/// Liquid Glass thumb on a capsule track and animates itself.
+/// Earlier systems: a SwiftUI drawing of the same shape.
 struct PillPicker<T: Hashable>: View {
+    @Binding var selection: T
+    let options: [(T, LocalizedStringKey)]
+    var fill: Bool = false
+
+    var body: some View {
+        if #available(macOS 27.0, *) {
+            NativePill(selection: $selection,
+                       labels: options.map { NSLocalizedString(Self.key($0.1), comment: "") },
+                       values: options.map(\.0), fill: fill)
+                .fixedSize(horizontal: !fill, vertical: true)
+        } else {
+            DrawnPill(selection: $selection, options: options, fill: fill)
+        }
+    }
+
+    /// The literal key inside a LocalizedStringKey, for AppKit labels.
+    private static func key(_ k: LocalizedStringKey) -> String {
+        Mirror(reflecting: k).children.first { $0.label == "key" }?.value as? String ?? ""
+    }
+}
+
+@available(macOS 27.0, *)
+private struct NativePill<T: Hashable>: NSViewRepresentable {
+    @Binding var selection: T
+    let labels: [String]
+    let values: [T]
+    let fill: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let c = NSSegmentedControl(labels: labels, trackingMode: .selectOne,
+                                   target: context.coordinator,
+                                   action: #selector(Coordinator.changed(_:)))
+        c.role = .tabs
+        c.borderShape = .capsule
+        c.segmentDistribution = fill ? .fillEqually : .fit
+        if fill {
+            c.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            c.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        return c
+    }
+
+    func updateNSView(_ c: NSSegmentedControl, context: Context) {
+        context.coordinator.onSelect = { i in selection = values[i] }
+        if c.segmentCount != labels.count { c.segmentCount = labels.count }
+        for (i, l) in labels.enumerated() where c.label(forSegment: i) != l { c.setLabel(l, forSegment: i) }
+        c.isEnabled = context.environment.isEnabled
+        let idx = values.firstIndex(of: selection) ?? -1
+        if c.selectedSegment != idx { c.selectedSegment = idx }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
+        let h = nsView.intrinsicContentSize.height
+        return fill ? CGSize(width: proposal.width ?? nsView.intrinsicContentSize.width, height: h) : nil
+    }
+
+    final class Coordinator: NSObject {
+        var onSelect: (Int) -> Void = { _ in }
+        @objc func changed(_ sender: NSSegmentedControl) { onSelect(sender.selectedSegment) }
+    }
+}
+
+/// Pre-27 fallback drawn in SwiftUI.
+private struct DrawnPill<T: Hashable>: View {
     @Binding var selection: T
     let options: [(T, LocalizedStringKey)]
     /// Stretch segments to the available width instead of hugging labels.
@@ -54,4 +124,24 @@ struct PillPicker<T: Hashable>: View {
                 ? NSColor(white: 1, alpha: 0.22) : .white
         })
     }
+}
+
+/// Label on the left, small switch pinned to the right edge — the
+/// System Settings row layout. Plain `.switch` style on macOS puts the
+/// switch right after the label text instead.
+struct RowSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            configuration.label
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle("", isOn: configuration.$isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
+    }
+}
+
+extension ToggleStyle where Self == RowSwitchStyle {
+    static var rowSwitch: RowSwitchStyle { RowSwitchStyle() }
 }

@@ -331,41 +331,8 @@ struct ProfilePane: View {
         .selectableCard(selected: false, stroke: .always)
     }
 
-    /// Name and icon for a trigger key (bundle ID or `exe:<name>`).
-    ///
-    /// A running instance wins: its icon is the one shown in the Dock, which
-    /// for a launcher-started Java game (Minecraft via Prism) is the game's
-    /// icon set at runtime, not the generic `java` binary's. Otherwise fall
-    /// back to the installed app bundle, then to a generic app icon.
     private func resolveApp(_ triggerKey: String) -> (icon: NSImage?, name: String)? {
-        let running = NSWorkspace.shared.runningApplications.filter { app in
-            if triggerKey.hasPrefix("exe:") {
-                return app.executableURL?.lastPathComponent == String(triggerKey.dropFirst(4))
-            }
-            return app.bundleIdentifier == triggerKey
-        }
-        // Several `java` processes may run (Gradle daemons, IDEs); prefer the
-        // one that has a Dock icon, i.e. the game window.
-        if let app = running.first(where: { $0.activationPolicy == .regular }) ?? running.first {
-            let dock = TriggerAppIcon.dockOverrides(pid: app.processIdentifier)
-            if let icon = dock.icon { TriggerAppIcon.store(icon, for: triggerKey) }
-            let name = dock.name ?? app.localizedName ?? String(triggerKey.split(separator: ":").last ?? "")
-            // A bare executable's own icon is the generic "exec" document;
-            // only a bundled app's icon means anything.
-            let own = app.bundleURL?.pathExtension == "app" ? app.icon : nil
-            return (dock.icon ?? own, name)
-        }
-        if triggerKey.hasPrefix("exe:") {
-            // Not running: show the icon cached the last time it was.
-            return (TriggerAppIcon.cached(for: triggerKey), String(triggerKey.dropFirst(4)))
-        }
-        guard
-              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: triggerKey),
-              let bundle = Bundle(url: url) else { return nil }
-        let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-                ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
-                ?? url.deletingPathExtension().lastPathComponent
-        return (NSWorkspace.shared.icon(forFile: url.path), name)
+        TriggerAppIcon.resolve(triggerKey)
     }
 
     /// App icon, or a dimmed generic app icon when the app isn't installed

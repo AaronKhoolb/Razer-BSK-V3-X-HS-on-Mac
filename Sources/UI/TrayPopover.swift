@@ -54,7 +54,7 @@ struct TrayPopover: View {
             Spacer(minLength: 8)
             if status.connection != .none, let pct = status.battery {
                 Text(verbatim: "\(pct)%")
-                    .font(.system(size: 22, weight: .light))
+                    .font(.system(size: 22, weight: .semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(pct)))
                     .foregroundStyle(status.awake ? .primary : .secondary)
@@ -171,12 +171,11 @@ private struct ProfileIcon: View {
     let profile: Profile
     var body: some View {
         Group {
-            if let id = profile.triggerBundleIDs.first,
-               let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
+            if let icon = profile.triggerBundleIDs.lazy.compactMap({ TriggerAppIcon.resolve($0)?.icon }).first {
+                Image(nsImage: icon).resizable().interpolation(.high)
             } else {
                 Image(systemName: "person.crop.circle")
-                    .font(.system(size: 13))
+                    .font(.system(size: 14))
                     .foregroundStyle(.secondary)
             }
         }

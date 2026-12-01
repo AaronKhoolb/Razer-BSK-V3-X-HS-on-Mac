@@ -103,11 +103,11 @@ struct LightingPane: View {
             Toggle(isOn: $draft.lighting.offWhenDisplayOff) {
                 Text("When display is turned off").font(.system(size: 13, weight: .medium))
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch).controlSize(.small)
+            }.toggleStyle(.rowSwitch)
             Toggle(isOn: $draft.lighting.offWhenIdle) {
                 Text("When idle for (minutes)").font(.system(size: 13, weight: .medium))
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch).controlSize(.small)
+            }.toggleStyle(.rowSwitch)
             HStack(spacing: 14) {
                 Text("\(draft.lighting.idleOffMinutes) min")
                     .font(.system(size: 14, weight: .semibold))

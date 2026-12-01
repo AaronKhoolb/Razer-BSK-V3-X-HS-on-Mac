@@ -70,6 +70,13 @@ final class TrayPopoverWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    /// Draw controls in their active state even though the app is not
+    /// frontmost (the window never activates the app). Apple's Weather
+    /// menu extra overrides the same two AppKit hooks on its panel; without
+    /// them the segmented thumb and switches render grey.
+    @objc var _hasActiveAppearance: Bool { true }
+    @objc var _hasActiveControls: Bool { true }
+
 
     /// Places the window under `anchor` (screen coordinates of the status
     /// item), right-aligned to it like system extras, and keeps it on screen.
