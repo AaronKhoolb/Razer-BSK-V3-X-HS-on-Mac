@@ -243,7 +243,7 @@ struct ProfilePane: View {
             Spacer(minLength: 0)
             Toggle("", isOn: Binding(get: { store.file.autoSwitch },
                                      set: { store.setAutoSwitch($0) }))
-                .labelsHidden().toggleStyle(.switch)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
         Divider().opacity(0.4)
         Group {

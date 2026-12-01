@@ -7,9 +7,37 @@ import SwiftUI
 /// fade from the item, closes with a fade.
 @MainActor
 final class TrayPopoverWindow: NSPanel {
-    private let effect = NSVisualEffectView()
+    /// Rounded surface that hosts the SwiftUI content. Liquid Glass on
+    /// macOS 26+ (what Control Center uses); a menu-material view with a
+    /// real mask image before that. The window itself is fully clear, so
+    /// nothing rectangular shows around the rounded corners.
+    private let effect: NSView
+    private static let radius: CGFloat = 18
 
     init<V: View>(root: V) {
+        let host = NSHostingView(rootView: root)
+        if #available(macOS 26.0, *) {
+            let g = NSGlassEffectView()
+            g.cornerRadius = Self.radius
+            g.contentView = host
+            effect = g
+        } else {
+            let v = NSVisualEffectView()
+            v.material = .menu
+            v.blendingMode = .behindWindow
+            v.state = .active
+            v.maskImage = Self.roundedMask(radius: Self.radius)
+            host.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(host)
+            NSLayoutConstraint.activate([
+                host.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+                host.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+                host.topAnchor.constraint(equalTo: v.topAnchor),
+                host.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            ])
+            effect = v
+        }
+        self.host = host
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
@@ -21,25 +49,23 @@ final class TrayPopoverWindow: NSPanel {
         isReleasedWhenClosed = false
         animationBehavior = .none
         hidesOnDeactivate = false
-
-        effect.material = .menu
-        effect.blendingMode = .behindWindow
-        effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 14
-        effect.layer?.cornerCurve = .continuous
-        effect.layer?.masksToBounds = true
-
-        let host = NSHostingView(rootView: root)
-        host.translatesAutoresizingMaskIntoConstraints = false
-        effect.addSubview(host)
-        NSLayoutConstraint.activate([
-            host.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            host.topAnchor.constraint(equalTo: effect.topAnchor),
-            host.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
-        ])
         contentView = effect
+    }
+
+    private let host: NSView
+
+    /// Stretchable rounded-rect mask for NSVisualEffectView (pre-26).
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let d = radius * 2 + 1
+        let img = NSImage(size: NSSize(width: d, height: d), flipped: false) { r in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        img.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        img.resizingMode = .stretch
+        return img
     }
 
     override var canBecomeKey: Bool { true }
@@ -48,7 +74,6 @@ final class TrayPopoverWindow: NSPanel {
     /// Places the window under `anchor` (screen coordinates of the status
     /// item), right-aligned to it like system extras, and keeps it on screen.
     func present(below anchor: NSRect) {
-        guard let host = effect.subviews.first else { return }
         let size = host.fittingSize
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
         let vis = screen?.visibleFrame ?? .zero
@@ -63,6 +88,7 @@ final class TrayPopoverWindow: NSPanel {
         layer?.position = CGPoint(x: effect.bounds.maxX, y: effect.bounds.maxY)
         orderFrontRegardless()
         makeKey()
+        invalidateShadow()
 
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !reduce, let layer {

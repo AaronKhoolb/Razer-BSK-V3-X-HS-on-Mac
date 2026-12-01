@@ -40,7 +40,7 @@ struct SensitivityPane: View {
                 Text("Enable X-Y Sensitivity")
                     .font(.system(size: 13))
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.switch).controlSize(.small)
         }
     }
     private func addStage() {
@@ -58,13 +58,7 @@ struct ReportingPane: View {
             // renders with Liquid Glass (glass-pill background, glass
             // thumb sliding to the selected option). Let it span the
             // Card's full content width so the glass is legible.
-            Picker("", selection: $hz) {
-                Text("125 Hz").tag(125)
-                Text("500 Hz").tag(500)
-                Text("1000 Hz").tag(1000)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PillPicker(selection: $hz, options: [(125, "125 Hz"), (500, "500 Hz"), (1000, "1000 Hz")])
 
             Text("Higher rates reduce click and movement latency, at the cost of slightly higher battery use.")
                 .font(.system(size: 12))
@@ -99,14 +93,14 @@ struct ScrollPane: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.switch).controlSize(.small)
         }
         Group {
             Card(title: "Direction") {
                 Toggle("Reverse vertical scroll", isOn: $draft.scroll.reverseVertical)
-                    .toggleStyle(.switch)
+                    .toggleStyle(.switch).controlSize(.small)
                 Toggle("Reverse horizontal scroll", isOn: $draft.scroll.reverseHorizontal)
-                    .toggleStyle(.switch)
+                    .toggleStyle(.switch).controlSize(.small)
                 Text("Pairs with macOS's Natural scrolling — wheel goes Windows-style, trackpad stays natural.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 2)
             }
@@ -134,7 +128,7 @@ struct ScrollPane: View {
                         Text("Turns each notch into a short glide. Off keeps raw steps.")
                             .font(.system(size: 11)).foregroundStyle(.secondary)
                     }
-                }.toggleStyle(.switch)
+                }.toggleStyle(.switch).controlSize(.small)
                 HStack(spacing: 16) {
                     Text(String(format: "%d%%", Int((draft.scroll.smoothness * 100).rounded())))
                         .font(.system(size: 14, weight: .semibold))
@@ -305,7 +299,7 @@ struct PowerPane: View {
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch)
+            }.toggleStyle(.switch).controlSize(.small)
             Toggle(isOn: $draft.lowBattery.dimLEDEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Dim LED at threshold").font(.system(size: 13, weight: .medium))
@@ -313,7 +307,7 @@ struct PowerPane: View {
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch)
+            }.toggleStyle(.switch).controlSize(.small)
         }
     }
     private var fill: Color {
@@ -552,7 +546,7 @@ private struct SettingToggle: View {
                 }
             }
             Spacer(minLength: 0)
-            Toggle("", isOn: $isOn).labelsHidden().toggleStyle(.switch)
+            Toggle("", isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
     }
 }
@@ -634,13 +628,10 @@ struct ButtonsPane: View {
                 Spacer()
                 if !editingHotspots {
                     // Same switch Synapse has under the mouse picture.
-                    Picker("", selection: $layer) {
-                        Text("Standard").tag(Razer.ButtonLayer.normal)
-                        Text("Hypershift").tag(Razer.ButtonLayer.hypershift)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 200)
+                    PillPicker(selection: $layer, options: [
+                        (Razer.ButtonLayer.normal, "Standard"),
+                        (Razer.ButtonLayer.hypershift, "Hypershift"),
+                    ])
                     .help(LocalizedStringKey("Hypershift: what each button does while a button set to Razer Hypershift is held."))
                 }
                 if editingHotspots {

@@ -337,26 +337,25 @@ private struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Top padding clears the (hidden) titlebar strip.
             SidebarHeader()
-                .padding(.horizontal, 10)
-                .padding(.top, 34)
+                .padding(.horizontal, 12)
+                .padding(.top, 40)
+                .padding(.bottom, 14)
+
+            sectionLabel("Profile")
+            ProfilePicker()
+                .padding(.horizontal, 8)
                 .padding(.bottom, 12)
 
-            ZStack(alignment: .topLeading) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(visibleSections) { s in
-                        sectionRow(s)
-                    }
+            sectionLabel("Configuration")
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(visibleSections) { s in
+                    sectionRow(s)
                 }
             }
             .padding(.horizontal, 8)
 
             Spacer(minLength: 0)
-
-            ProfilePicker()
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
 
             // Footnote when sections are hidden so users know they exist.
             if status.connection == .bluetooth {
@@ -502,8 +501,11 @@ private struct ProfilePicker: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .padding(.horizontal, 9).padding(.vertical, 6)
-        .hoverHighlight(cornerRadius: 8, intensity: 0.05)
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
         .sheet(item: $renaming) { id in
             RenameSheet(name: $draftName) { newName in
                 let trimmed = newName.trimmingCharacters(in: .whitespaces)
@@ -583,30 +585,52 @@ private struct SidebarHeader: View {
     // thumbnail on top, product name below it, then a small
     // connection-state chip that reads left-to-right.
     var body: some View {
-        HStack(spacing: 10) {
+        VStack(alignment: .center, spacing: 8) {
             mouseThumb()
-                .frame(width: 34, height: 40)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: "BSK V3 X HS")
+                .frame(width: 52, height: 52)
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color(nsColor: .quaternarySystemFill))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.5)
+                )
+            VStack(spacing: 4) {
+                Text("BSK V3 X HS")
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
-                HStack(spacing: 4) {
-                    Circle().fill(dotColor).frame(width: 6, height: 6)
-                    Text(verbatim: subtitleText)
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                    .minimumScaleFactor(0.8)
+                statusChip
             }
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity)
         .onAppear { productImage.load() }
+    }
+
+    /// Small pill under the product name: connection glyph + subtitle
+    /// (battery % if we've got one, otherwise the transport name).
+    /// Neutral, subtle — doesn't compete with the section list below.
+    private var statusChip: some View {
+        HStack(spacing: 4) {
+            Image(systemName: dotIcon)
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(dotColor)
+            Text(verbatim: subtitleText)
+                .font(.system(size: 10, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color(nsColor: .quaternarySystemFill).opacity(0.6)))
     }
 
     @ViewBuilder private func mouseThumb() -> some View {
         if let img = productImage.mouse {
             Image(nsImage: img).resizable().interpolation(.high).scaledToFit()
+                .padding(4)
         } else {
             Image(systemName: "computermouse")
                 .font(.system(size: 28, weight: .light))
@@ -616,7 +640,7 @@ private struct SidebarHeader: View {
     private var dotColor: Color {
         switch status.connection {
         case .none:      return .secondary.opacity(0.5)
-        case .bluetooth: return status.awake ? .blue : .secondary.opacity(0.6)
+        case .bluetooth: return .blue.opacity(0.85)
         case .dongle:    return status.awake ? .green : .secondary.opacity(0.6)
         }
     }

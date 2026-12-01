@@ -53,16 +53,10 @@ struct LightingPane: View {
 
     var body: some View {
         Card(title: "Effect") {
-            Picker("", selection: Binding(
+            PillPicker(selection: Binding(
                 get: { mode },
                 set: { setMode($0) }
-            )) {
-                ForEach(LightingEffect.Mode.allCases) { m in
-                    Text(LocalizedStringKey(m.label)).tag(m)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            ), options: LightingEffect.Mode.allCases.map { ($0, LocalizedStringKey($0.label)) })
 
             Text(LocalizedStringKey(subtitle(for: mode)))
                 .font(.system(size: 11))
@@ -109,11 +103,11 @@ struct LightingPane: View {
             Toggle(isOn: $draft.lighting.offWhenDisplayOff) {
                 Text("When display is turned off").font(.system(size: 13, weight: .medium))
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch)
+            }.toggleStyle(.switch).controlSize(.small)
             Toggle(isOn: $draft.lighting.offWhenIdle) {
                 Text("When idle for (minutes)").font(.system(size: 13, weight: .medium))
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch)
+            }.toggleStyle(.switch).controlSize(.small)
             HStack(spacing: 14) {
                 Text("\(draft.lighting.idleOffMinutes) min")
                     .font(.system(size: 14, weight: .semibold))
@@ -185,36 +179,23 @@ struct LightingPane: View {
     private func directionSection(current: LightingEffect.WaveDir) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Direction").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            Picker("", selection: Binding(
+            PillPicker(selection: Binding(
                 get: { current },
                 set: { draft.lighting.effect = .wave(direction: $0) }
-            )) {
-                ForEach(LightingEffect.WaveDir.allCases, id: \.self) { d in
-                    Text(LocalizedStringKey(d.label)).tag(d)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            ), options: LightingEffect.WaveDir.allCases.map { ($0, LocalizedStringKey($0.label)) })
         }
     }
 
     private func reactiveSpeedSection(current: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Speed").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            Picker("", selection: Binding(
+            PillPicker(selection: Binding(
                 get: { current },
                 set: { s in
                     let c = currentColor ?? .razerGreen
                     draft.lighting.effect = .reactive(c, speed: s)
                 }
-            )) {
-                Text("Slow").tag(1)
-                Text("Medium").tag(2)
-                Text("Fast").tag(3)
-                Text("Very fast").tag(4)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            ), options: [(1, "Slow"), (2, "Medium"), (3, "Fast"), (4, "Very fast")])
         }
     }
 

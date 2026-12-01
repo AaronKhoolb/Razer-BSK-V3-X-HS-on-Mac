@@ -81,18 +81,18 @@ struct TrayPopover: View {
         let s = store.current
         return VStack(alignment: .leading, spacing: 0) {
             sectionHeader("Sensitivity")
-            FullWidthSegments(
-                labels: s.dpi.stages.map { "\($0.x)" },
-                selected: s.dpi.activeStage - 1
-            ) { i in var n = store.current; n.dpi.activeStage = i + 1; applyQuick(n) }
-            .padding(.horizontal, 8).padding(.bottom, 6)
+            PillPicker(selection: Binding(
+                get: { s.dpi.activeStage },
+                set: { v in var n = store.current; n.dpi.activeStage = v; applyQuick(n) }
+            ), options: s.dpi.stages.enumerated().map { (i, st) in (i + 1, LocalizedStringKey(String(st.x))) }, fill: true)
+            .padding(.horizontal, 8).padding(.bottom, 8)
 
             sectionHeader("Report rate")
-            FullWidthSegments(
-                labels: ["125", "500", "1000"],
-                selected: [125, 500, 1000].firstIndex(of: s.pollRateHz) ?? 2
-            ) { i in var n = store.current; n.pollRateHz = [125, 500, 1000][i]; applyQuick(n) }
-            .padding(.horizontal, 8).padding(.bottom, 6)
+            PillPicker(selection: Binding(
+                get: { s.pollRateHz },
+                set: { v in var n = store.current; n.pollRateHz = v; applyQuick(n) }
+            ), options: [(125, "125"), (500, "500"), (1000, "1000")], fill: true)
+            .padding(.horizontal, 8).padding(.bottom, 8)
         }
     }
 
@@ -181,44 +181,5 @@ private struct ProfileIcon: View {
             }
         }
         .frame(width: 18, height: 18)
-    }
-}
-
-/// NSSegmentedControl whose segments share the full width equally.
-/// SwiftUI's segmented Picker keeps its intrinsic width on macOS.
-private struct FullWidthSegments: NSViewRepresentable {
-    let labels: [String]
-    let selected: Int
-    let onSelect: (Int) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(onSelect) }
-
-    func makeNSView(context: Context) -> NSSegmentedControl {
-        let c = NSSegmentedControl(labels: labels, trackingMode: .selectOne,
-                                   target: context.coordinator,
-                                   action: #selector(Coordinator.changed(_:)))
-        c.segmentDistribution = .fillEqually
-        c.controlSize = .small
-        c.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        c.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return c
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? nsView.intrinsicContentSize.width,
-               height: nsView.intrinsicContentSize.height)
-    }
-
-    func updateNSView(_ c: NSSegmentedControl, context: Context) {
-        context.coordinator.onSelect = onSelect
-        if c.segmentCount != labels.count { c.segmentCount = labels.count }
-        for (i, l) in labels.enumerated() where c.label(forSegment: i) != l { c.setLabel(l, forSegment: i) }
-        if c.selectedSegment != selected { c.selectedSegment = selected }
-    }
-
-    final class Coordinator: NSObject {
-        var onSelect: (Int) -> Void
-        init(_ f: @escaping (Int) -> Void) { onSelect = f }
-        @objc func changed(_ sender: NSSegmentedControl) { onSelect(sender.selectedSegment) }
     }
 }

@@ -311,12 +311,7 @@ struct RemapPicker: View {
             // GUI-preset toggle: only relevant for the chat apps section.
             // CLI presets always run in Terminal, so we hide the toggle
             // when only CLI rows would be shown.
-            Picker("", selection: $aiPreferApp) {
-                Text("Prefer installed app").tag(true)
-                Text("Always use web").tag(false)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PillPicker(selection: $aiPreferApp, options: [(true, "Prefer installed app"), (false, "Always use web")])
             .padding(.bottom, 6)
             .help("Applies to chat apps below. CLI shortcuts always open in Terminal.")
 
@@ -528,13 +523,7 @@ struct RemapPicker: View {
             Divider()
 
             Text("Mode").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            Picker("", selection: $fireMode) {
-                ForEach(ModifierFireMode.allCases) { m in
-                    Text(LocalizedStringKey(m.label)).tag(m)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PillPicker(selection: $fireMode, options: ModifierFireMode.allCases.map { ($0, LocalizedStringKey($0.label)) })
             Text(LocalizedStringKey(fireMode.explainer))
                 .font(.system(size: 10)).foregroundStyle(.tertiary)
 
@@ -635,11 +624,7 @@ struct RemapPicker: View {
                 .font(.system(size: 10)).foregroundStyle(.tertiary)
 
             Text("Key").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 4)
-            Picker("", selection: $keyGroup) {
-                ForEach(KeyGroup.allCases) { g in Text(LocalizedStringKey(g.label)).tag(g) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PillPicker(selection: $keyGroup, options: KeyGroup.allCases.map { ($0, LocalizedStringKey($0.label)) })
 
             let cols = [GridItem(.adaptive(minimum: 44), spacing: 6)]
             LazyVGrid(columns: cols, alignment: .leading, spacing: 6) {
