@@ -29,7 +29,7 @@ struct StatusBar: View {
                     .symbolEffect(.bounce, value: m)
                 Text(m)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.secondary)
             case .error(let m):
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 13))
@@ -56,11 +56,7 @@ struct StatusBar: View {
                 .accessibilityLabel(Text("Dismiss"))
             }
         }
-        .padding(.leading, 9)
-        .padding(.trailing, 13)
-        .padding(.vertical, 7)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: 360, alignment: .trailing)
     }
 }

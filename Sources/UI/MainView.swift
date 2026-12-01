@@ -146,17 +146,17 @@ struct MainView: View {
         // Floating status toast — overlays the top-right corner so it
         // doesn't push detail content up and cause a scroll bar to appear
         // like the old bottom footer did.
-        // Save feedback: a small capsule that rises from the bottom of the
-        // detail column and fades out by itself (errors stay until dismissed).
-        .overlay(alignment: .bottom) {
+        // Save feedback sits on the title row, right-aligned: a small
+        // "✓ Saved" that fades in and out by itself (errors stay until dismissed).
+        .overlay(alignment: .topTrailing) {
             if footer.showsAny {
                 StatusBar(footer: $footer)
-                    .padding(.bottom, 16)
-                    .padding(.leading, 222)
-                    .transition(.move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.95, anchor: .bottom)))
+                    .padding(.top, 25)
+                    .padding(.trailing, 26)
+                    .transition(.opacity.combined(with: .offset(x: 6)))
             }
         }
-        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: footer.showsAny)
+        .animation(.easeOut(duration: 0.22), value: footer.showsAny)
         // Opaque white window. Dark mode follows the system window colour.
         .background(Color(nsColor: .textBackgroundColor))
         .frame(minWidth: 900, idealWidth: 900, minHeight: 580, idealHeight: 580)
