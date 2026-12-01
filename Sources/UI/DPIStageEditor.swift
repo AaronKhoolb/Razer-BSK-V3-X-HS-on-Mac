@@ -164,7 +164,6 @@ private struct DPIAxisEditor: View {
                     }
                 }
             )
-            .controlSize(.small)
             TextField("", text: $typing)
                 .textFieldStyle(.plain)
                 .font(.system(size: DS.fMediumBody))

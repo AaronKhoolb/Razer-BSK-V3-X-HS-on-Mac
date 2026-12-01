@@ -62,6 +62,10 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
     }
 
     func updateNSView(_ c: NSSegmentedControl, context: Context) {
+        // SwiftUI pushes the surrounding `.controlSize` into the NSView on
+        // every update (rows use .small for their buttons), which shrank
+        // the track to 20 pt. Re-pin the Find My size here.
+        if c.controlSize != .large { c.controlSize = .large; c.invalidateIntrinsicContentSize() }
         context.coordinator.onSelect = { i in selection = values[i] }
         if c.segmentCount != labels.count { c.segmentCount = labels.count }
         for (i, l) in labels.enumerated() where c.label(forSegment: i) != l { c.setLabel(l, forSegment: i) }
@@ -71,9 +75,9 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
-        let h = nsView.intrinsicContentSize.height
-        return fill && segmentWidth == nil
-            ? CGSize(width: proposal.width ?? nsView.intrinsicContentSize.width, height: h) : nil
+        let size = nsView.intrinsicContentSize
+        let w = fill && segmentWidth == nil ? (proposal.width ?? size.width) : size.width
+        return CGSize(width: w, height: size.height)
     }
 
     final class Coordinator: NSObject {

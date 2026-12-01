@@ -561,3 +561,5 @@
 "Layer" = "按键层";
 "Hypershift: what each button does while the Hypershift button is held." = "Hypershift：按住 Hypershift 键时每个按键的功能。";
 "Hypershift applies while the Hypershift button is held." = "按住 Hypershift 键时使用 Hypershift 层。";
+"Apps for %@" = "%@ 的触发 App";
+"Add another app" = "再添加一个 App";

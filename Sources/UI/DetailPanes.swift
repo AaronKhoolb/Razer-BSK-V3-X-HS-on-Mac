@@ -16,7 +16,6 @@ struct SensitivityPane: View {
                     Button(action: addStage) {
                         Label("Add Stage", systemImage: "plus")
                     }
-                    .controlSize(.small)
                     .disabled(dpi.stages.count >= 5)
                 }
             }
@@ -224,7 +223,6 @@ struct DevicePane: View {
                         NSPasteboard.general.setString(info, forType: .string)
                     }
                 }
-                .controlSize(.small)
             }
         }
     }
@@ -315,11 +313,9 @@ struct AppPane: View {
                         NSWorkspace.shared.activateFileViewerSelecting([SettingsStore.shared.fileURL])
                     }
                 }
-                .controlSize(.small)
             }
             SettingRow("Quit BSK V3 X HS") {
                 Button("Quit", role: .destructive) { NSApp.terminate(nil) }
-                    .controlSize(.small)
             }
         }
     }
@@ -467,7 +463,8 @@ struct ButtonsPane: View {
                         .help(LocalizedStringKey("Fine-tune where callouts point at the mouse image."))
                     }
                 }
-                .controlSize(.small)
+                // Same 28 pt height as the layer picker next to it.
+                .controlSize(.large)
             }
         }
 
@@ -578,12 +575,10 @@ private struct UpdatesCard: View {
                         Button("Install \(r.version)") { Task { await updater.install() } }
                             .buttonStyle(.borderedProminent)
                     }
-                    .controlSize(.small)
                 case .checking, .installing:
                     ProgressView().controlSize(.small)
                 default:
                     Button("Check for updates") { Task { await updater.check() } }
-                        .controlSize(.small)
                 }
             }
             SettingRow("Check for updates automatically", isOn: Binding(

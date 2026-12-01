@@ -111,7 +111,7 @@ struct TrayPopover: View {
                 Toggle("", isOn: Binding(
                     get: { store.file.autoSwitch },
                     set: { store.setAutoSwitch($0) }))
-                    .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
             }
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.secondary)

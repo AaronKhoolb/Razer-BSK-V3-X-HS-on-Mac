@@ -293,7 +293,6 @@ struct SliderRow: View {
                                onEditingChanged: SliderCommitCoordinator.editingChanged)
                     }
                 }
-                .controlSize(.small)
                 HStack {
                     Text(verbatim: minLabel)
                     Spacer()

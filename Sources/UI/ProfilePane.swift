@@ -28,24 +28,46 @@ struct ProfilePane: View {
     }
 
     var body: some View {
-        Card(title: "Profiles") {
-            VStack(spacing: 2) {
-                ForEach(store.file.profiles) { p in profileRow(p) }
-            }
-            HStack(spacing: 8) {
-                Button {
-                    store.addProfile(name: suggestNewProfileName())
-                } label: { Label("New profile", systemImage: "plus") }
-                Button { importProfile() } label: {
-                    Label("Import…", systemImage: "square.and.arrow.down")
+        SettingsGroup("Profiles") {
+            ForEach(store.file.profiles) { p in profileRow(p) }
+            SettingRow("\(store.file.profiles.count) profiles") {
+                HStack(spacing: 8) {
+                    Button { importProfile() } label: {
+                        Label("Import…", systemImage: "square.and.arrow.down")
+                    }
+                    Button {
+                        store.addProfile(name: suggestNewProfileName())
+                    } label: { Label("New profile", systemImage: "plus") }
                 }
-                Spacer()
             }
-            .buttonStyle(.bordered)
-            .padding(.top, 4)
         }
         if let active = activeProfile {
-            Card(title: "Auto-switch") { autoSwitchCardBody(active) }
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsGroup("Auto-switch") {
+                    SettingRow("Switch profiles automatically",
+                               detail: store.file.autoSwitch
+                                   ? "The app in front picks the profile."
+                                   : "Off: the profile only changes when you pick one.",
+                               isOn: Binding(get: { store.file.autoSwitch },
+                                             set: { store.setAutoSwitch($0) }))
+                }
+                GroupFootnote(LocalizedStringKey(defaultFootnote))
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsGroup("Apps for \(active.name)") {
+                    ForEach(active.triggerBundleIDs, id: \.self) { bid in
+                        triggerAppRow(bundleID: bid, profileID: active.id)
+                    }
+                    SettingRow(active.triggerBundleIDs.isEmpty ? "No apps yet." : "Add another app") {
+                        Button { pickingFor = active.id } label: {
+                            Label("Add app", systemImage: "plus")
+                        }
+                    }
+                }
+                GroupFootnote("When one of these apps comes to the front, \(active.name) turns on.")
+            }
+            .disabled(!store.file.autoSwitch)
+            .opacity(store.file.autoSwitch ? 1 : 0.5)
         }
         // Host for the sheets and the delete dialog. Must be a real view:
         // modifiers on EmptyView are dropped, so they'd never present.
@@ -110,7 +132,7 @@ struct ProfilePane: View {
                         .foregroundStyle(isActive ? Color.accentColor : Color.secondary.opacity(0.5))
                         .frame(width: 18)
                     Text(p.name)
-                        .font(.system(size: 13, weight: isActive ? .semibold : .regular))
+                        .font(.system(size: DS.fMediumBody, weight: isActive ? .semibold : .regular))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if isDefault {
@@ -151,13 +173,8 @@ struct ProfilePane: View {
             .fixedSize()
             .help("Profile actions")
         }
-        .padding(.vertical, 7)
-        .padding(.horizontal, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isActive ? Color.accentColor.opacity(0.10) : Color.clear)
-        )
-        .hoverHighlight(cornerRadius: 8)
+        .padding(.horizontal, DS.s4)
+        .frame(minHeight: 40)
     }
 
     /// Up to four app icons, then "+N".
@@ -303,13 +320,13 @@ struct ProfilePane: View {
         let resolved = resolveApp(bundleID)
         HStack(spacing: 12) {
             appIcon(resolved: resolved)
-                .frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 1) {
+                .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(resolved?.name ?? bundleID)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: DS.fMediumBody))
                 Text(bundleID)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: DS.fCaption))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -326,9 +343,9 @@ struct ProfilePane: View {
             .help("Remove this app from the trigger list")
             .hoverPointer()
         }
+        .padding(.horizontal, DS.s4)
         .padding(.vertical, 6)
-        .padding(.horizontal, 10)
-        .selectableCard(selected: false, stroke: .always)
+        .frame(minHeight: 52)
     }
 
     private func resolveApp(_ triggerKey: String) -> (icon: NSImage?, name: String)? {

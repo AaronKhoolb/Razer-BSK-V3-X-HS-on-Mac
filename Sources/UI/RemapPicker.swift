@@ -126,12 +126,8 @@ struct RemapPicker: View {
             }
         }
         .frame(width: 785, height: 540)
-        // Sheets on macOS ship with their own opaque presentation
-        // background — `.liquidGlassPanel()` alone can't override it.
-        // `.liquidGlassSheet()` swaps that default material out for our
-        // Liquid Glass surface so the whole sheet reads as one continuous
-        // glass panel, matching the main window.
-        .liquidGlassSheet()
+        // Same opaque white surface as the panel window.
+        .presentationBackground(Color(nsColor: .textBackgroundColor))
         .onAppear { selectedCategory = initialCategory() }
     }
 
@@ -149,8 +145,8 @@ struct RemapPicker: View {
                     set: { setTurbo(TurboSettings(enabled: $0, rate: turbo.rate)) }
                 )) {
                     Text("Enable Turbo")
-                        .font(.system(size: 12, weight: .medium))
-                }.toggleStyle(.checkbox)
+                        .font(.system(size: DS.fMediumBody))
+                }.toggleStyle(.switch).controlSize(.small)
                 Image(systemName: "questionmark.circle")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                     .help("Repeats the action while held. Speed is presses per second.")
@@ -565,14 +561,13 @@ struct RemapPicker: View {
             if on { sidedMods.removeAll { $0 == mod } } else { sidedMods.append(mod) }
         } label: {
             HStack(spacing: 4) {
-                Text(LocalizedStringKey(mod.side.label)).font(.system(size: 11))
-                Text(mod.kind.glyph).font(.system(size: 11, weight: .medium))
+                Text(LocalizedStringKey(mod.side.label)).font(.system(size: 12))
+                Text(mod.kind.glyph).font(.system(size: 12, weight: .medium))
             }
             .frame(minWidth: 52)
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.accentColor.opacity(0.15) : Color(nsColor: .quaternarySystemFill)))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? Color.accentColor.opacity(0.5) : DS.border, lineWidth: 0.5))
-            .foregroundStyle(on ? Color.accentColor : Color.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .toggleChip(on)
         }
         .buttonStyle(.plain)
     }
@@ -660,12 +655,11 @@ struct RemapPicker: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 12, weight: .medium))
-                Text(labelFor(flag)).font(.system(size: 11))
+                Text(labelFor(flag)).font(.system(size: 12))
             }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.accentColor.opacity(0.15) : Color(nsColor: .quaternarySystemFill)))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? Color.accentColor.opacity(0.5) : DS.border, lineWidth: 0.5))
-            .foregroundStyle(on ? Color.accentColor : Color.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .toggleChip(on)
         }
         .buttonStyle(.plain)
     }
@@ -868,36 +862,80 @@ struct RemapPicker: View {
     private func chip(_ text: LocalizedStringKey, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Text(text).font(.system(size: 12))
-                Spacer()
+                Text(text).font(.system(size: DS.fMediumBody)).lineLimit(1)
+                Spacer(minLength: 4)
                 if selected {
-                    Image(systemName: "checkmark").foregroundStyle(.tint).font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "checkmark").foregroundStyle(.tint).font(.system(size: 11, weight: .semibold))
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
+            .frame(height: 32)
             .selectableCard(selected: selected,
-                            cornerRadius: 6,
-                            accentWashOpacity: 0.18,
-                            stroke: .selectedOnly)
+                            cornerRadius: 8,
+                            accentWashOpacity: 0.12,
+                            stroke: .always)
         }
         .buttonStyle(.plain)
     }
 }
 
+/// Category column, drawn like the panel's own sidebar: neutral grey
+/// highlight that slides between rows, secondary-tinted icons.
 private struct CategoryList: View {
     @Binding var selection: PickerCategory
     var categories: [PickerCategory] = PickerCategory.allCases
+    @Namespace private var ns
     var body: some View {
-        List(categories, selection: $selection) { c in
-            Label(c.label, systemImage: c.symbol)
-                .font(.system(size: 13))
-                .tag(c)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(categories, id: \.self) { c in
+                    let on = c == selection
+                    Button {
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { selection = c }
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: c.symbol)
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 18)
+                            Text(LocalizedStringKey(c.label))
+                                .font(.system(size: DS.fMediumBody, weight: on ? .medium : .regular))
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 30)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.primary.opacity(0.08))
+                                    .matchedGeometryEffect(id: "sel", in: ns)
+                            }
+                        }
+                        .hoverHighlight(cornerRadius: 8, intensity: on ? 0 : 0.04)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(10)
         }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        // No solid background — the parent RemapPicker container carries
-        // the Liquid Glass surface, and stacking a second material on top
-        // muddies the effect on Tahoe. List keeps its own selection tint.
+    }
+}
+
+
+extension View {
+    /// On/off chip used for modifier toggles: 28 pt capsule, white raised
+    /// thumb look when on (same as the pill pickers), grey track when off.
+    func toggleChip(_ on: Bool) -> some View {
+        self
+            .foregroundStyle(on ? Color.accentColor : Color.primary)
+            .background(
+                Capsule().fill(on ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06))
+            )
+            .overlay(Capsule().stroke(on ? Color.accentColor.opacity(0.45) : .clear, lineWidth: 1))
+            .contentShape(Capsule())
+            .animation(.easeOut(duration: 0.15), value: on)
     }
 }
