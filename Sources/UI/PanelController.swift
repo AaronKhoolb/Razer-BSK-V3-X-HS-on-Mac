@@ -149,6 +149,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         w.level = .floating
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        // Don't start with a text field focused (the first DPI value would
+        // otherwise show a focus box every time the panel opens).
+        DispatchQueue.main.async { w.makeFirstResponder(nil) }
     }
 
     /// Cmd-W / "Close Window".

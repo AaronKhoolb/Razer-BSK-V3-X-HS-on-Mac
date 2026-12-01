@@ -9,23 +9,21 @@ import UniformTypeIdentifiers
 struct SensitivityPane: View {
     @Binding var dpi: DPIConfig
     var body: some View {
-        Card(title: "Sensitivity Stages") {
-            DPIStagesList(dpi: $dpi)
-            HStack(spacing: 8) {
-                Button(action: addStage) {
-                    Label("Add Stage", systemImage: "plus")
-                        .font(.system(size: 12))
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsGroup("Sensitivity stages") {
+                DPIStagesList(dpi: $dpi)
+                SettingRow("\(dpi.stages.count) of 5 stages") {
+                    Button(action: addStage) {
+                        Label("Add Stage", systemImage: "plus")
+                    }
+                    .controlSize(.small)
+                    .disabled(dpi.stages.count >= 5)
                 }
-                .disabled(dpi.stages.count >= 5)
-                Spacer()
-                Text("\(dpi.stages.count) of 5")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
             }
-            .padding(.top, 4)
-            Divider().opacity(0.4)
-            Toggle(isOn: Binding(
+            GroupFootnote("Click a stage to make it active. The DPI button on the mouse cycles through them.")
+        }
+        SettingsGroup {
+            SettingRow("Separate X and Y sensitivity", isOn: Binding(
                 get: { dpi.xyIndependent },
                 set: { newVal in
                     dpi.xyIndependent = newVal
@@ -36,11 +34,7 @@ struct SensitivityPane: View {
                         for i in dpi.stages.indices { dpi.stages[i].y = dpi.stages[i].x }
                     }
                 }
-            )) {
-                Text("Enable X-Y Sensitivity")
-                    .font(.system(size: 13))
-            }
-            .toggleStyle(.rowSwitch)
+            ))
         }
     }
     private func addStage() {
@@ -438,56 +432,42 @@ struct ButtonsPane: View {
         // spill into the header row visually — two distinct Cards give
         // a hard visual break that a single VStack inside one Card
         // could not.
-        Card {
-            HStack {
-                Text(LocalizedStringKey(editingHotspots ? "Drag to reposition callouts" : "Buttons"))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if !editingHotspots {
-                    // Same switch Synapse has under the mouse picture.
-                    PillPicker(selection: $layer, options: [
-                        (Razer.ButtonLayer.normal, "Standard"),
-                        (Razer.ButtonLayer.hypershift, "Hypershift"),
-                    ])
-                    .help(LocalizedStringKey("Hypershift: what each button does while a button set to Razer Hypershift is held."))
-                }
-                if editingHotspots {
-                    Button("Align labels") { alignLabelColumns() }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.tint)
-                        .font(.system(size: 11, weight: .medium))
-                    Button("Reset all") {
-                        editHotspots.removeAll()
-                        editCallouts.removeAll()
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .font(.system(size: 11))
-                }
-                Button {
+        SettingsGroup {
+            SettingRow(editingHotspots ? "Drag to reposition callouts" : "Layer",
+                       detail: editingHotspots ? nil : "Hypershift applies while the Hypershift button is held.") {
+                HStack(spacing: 10) {
                     if editingHotspots {
-                        // Done: commit working copy to draft (this is the
-                        // only place we fire auto-apply for the diagram).
-                        draft.hotspotOverrides = editHotspots
-                        draft.calloutOverrides = editCallouts
-                        editingHotspots = false
+                        Button("Reset all") {
+                            editHotspots.removeAll()
+                            editCallouts.removeAll()
+                        }
+                        Button("Align labels") { alignLabelColumns() }
+                        Button("Done") {
+                            // Done: commit working copy to draft (this is the
+                            // only place we fire auto-apply for the diagram).
+                            draft.hotspotOverrides = editHotspots
+                            draft.calloutOverrides = editCallouts
+                            editingHotspots = false
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .help(LocalizedStringKey("Click Done to save positions."))
                     } else {
-                        // Enter edit: seed working copy from current draft.
-                        editHotspots = draft.hotspotOverrides
-                        editCallouts = draft.calloutOverrides
-                        editingHotspots = true
+                        // Same switch Synapse has under the mouse picture.
+                        PillPicker(selection: $layer, options: [
+                            (Razer.ButtonLayer.normal, "Standard"),
+                            (Razer.ButtonLayer.hypershift, "Hypershift"),
+                        ])
+                        Button {
+                            editHotspots = draft.hotspotOverrides
+                            editCallouts = draft.calloutOverrides
+                            editingHotspots = true
+                        } label: {
+                            Text("Edit hotspots")
+                        }
+                        .help(LocalizedStringKey("Fine-tune where callouts point at the mouse image."))
                     }
-                } label: {
-                    Label(editingHotspots ? "Done" : "Edit hotspots",
-                          systemImage: editingHotspots ? "checkmark.circle.fill" : "pencil.tip.crop.circle")
-                        .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(editingHotspots ? Color.accentColor : .secondary)
-                .help(editingHotspots
-                      ? LocalizedStringKey("Click Done to save positions.")
-                      : LocalizedStringKey("Fine-tune where callouts point at the mouse image."))
+                .controlSize(.small)
             }
         }
 

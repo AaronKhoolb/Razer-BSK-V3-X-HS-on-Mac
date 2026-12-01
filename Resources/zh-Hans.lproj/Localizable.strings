@@ -554,3 +554,10 @@
 "When idle" = "闲置时";
 "Idle time" = "闲置时间";
 "Higher rates lower latency and use a little more battery." = "越高延迟越低，耗电稍多。";
+"Sensitivity stages" = "灵敏度档位";
+"Separate X and Y sensitivity" = "分别设置 X 和 Y 灵敏度";
+"Click a stage to make it active. The DPI button on the mouse cycles through them." = "点一个档位设为当前档位。鼠标上的 DPI 键会在这些档位间循环。";
+"%lld of 5 stages" = "%lld / 5 个档位";
+"Layer" = "按键层";
+"Hypershift: what each button does while the Hypershift button is held." = "Hypershift：按住 Hypershift 键时每个按键的功能。";
+"Hypershift applies while the Hypershift button is held." = "按住 Hypershift 键时使用 Hypershift 层。";

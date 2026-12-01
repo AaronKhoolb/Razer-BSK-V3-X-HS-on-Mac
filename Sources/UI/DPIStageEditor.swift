@@ -6,16 +6,13 @@ import SwiftUI
 // scrubbed and only commits on drag-end, so the mouse's real DPI can't
 // change mid-scrub (which reads as 突然快突然慢 on the pointer).
 
+/// One row per stage. Emits the rows directly (no wrapper) so a
+/// surrounding SettingsGroup draws its separators between them.
 struct DPIStagesList: View {
     @Binding var dpi: DPIConfig
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(dpi.stages.indices, id: \.self) { idx in
-                DPIStageRow(idx: idx, dpi: $dpi)
-                if idx < dpi.stages.count - 1 {
-                    Divider().opacity(0.4)
-                }
-            }
+        ForEach(dpi.stages.indices, id: \.self) { idx in
+            DPIStageRow(idx: idx, dpi: $dpi)
         }
     }
 }
@@ -31,19 +28,21 @@ private struct DPIStageRow: View {
     private var canRemove: Bool { dpi.stages.count > 1 }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 16) {
             Button(action: activate) {
                 HStack(spacing: 8) {
-                    Image(systemName: isActive ? "largecircle.fill.circle" : "circle")
-                        .foregroundStyle(isActive ? Color.accentColor : .secondary)
+                    Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(isActive ? Color.accentColor : Color.secondary.opacity(0.6))
                         .font(.system(size: 15))
+                        .contentTransition(.symbolEffect(.replace))
                     Text("Stage \(idx + 1)")
-                        .font(.system(size: 13))
+                        .font(.system(size: DS.fMediumBody, weight: isActive ? .semibold : .regular))
                         .foregroundStyle(.primary)
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .frame(width: 92, alignment: .leading)
+            .frame(width: 150, alignment: .leading)
 
             // Bindings route through safeBinding/syncedBinding so a
             // stale idx from a removed row's still-mounted view can't
@@ -66,7 +65,9 @@ private struct DPIStageRow: View {
 
             RemoveStageButton(enabled: canRemove, onRemove: removeSelf)
         }
+        .padding(.horizontal, DS.s4)
         .padding(.vertical, 6)
+        .frame(minHeight: dpi.xyIndependent ? 64 : 44)
     }
 
     private func activate() {
@@ -134,40 +135,13 @@ private struct DPIAxisEditor: View {
     private var displayed: Int { scrub ?? value }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             if let label {
                 Text(LocalizedStringKey(label))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 12)
             }
-            TextField("", text: $typing)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .monospacedDigit()
-                .multilineTextAlignment(.trailing)
-                .frame(width: 56)
-                .focused($focused)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 4)
-                    .fill(focused ? Color(nsColor: .textBackgroundColor) : Color.clear))
-                .overlay(RoundedRectangle(cornerRadius: 4)
-                    .stroke(focused ? DS.accentBorderSubtle : Color.clear, lineWidth: 0.5))
-                .onAppear { typing = "\(displayed)" }
-                // Keep the field in sync when the value changes from
-                // outside (slider commit, HID reconcile, profile switch)
-                // — but only while the user isn't actively typing, so
-                // we don't overwrite what they're mid-way through.
-                .onChange(of: displayed) { _, new in
-                    if !focused { typing = "\(new)" }
-                }
-                .onSubmit {
-                    commitTyping()
-                }
-                .onChange(of: focused) { _, isFocused in
-                    if !isFocused { commitTyping() }
-                }
             // No `step:` on the Slider — that parameter makes SwiftUI
             // draw a tick mark for every step across the range (358 of
             // them at step:50 in [100, 18000]), which renders as a
@@ -190,6 +164,35 @@ private struct DPIAxisEditor: View {
                     }
                 }
             )
+            .controlSize(.small)
+            TextField("", text: $typing)
+                .textFieldStyle(.plain)
+                .font(.system(size: DS.fMediumBody))
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+                .frame(width: 50)
+                .focused($focused)
+                .focusEffectDisabled()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 4)
+                    .fill(focused ? Color(nsColor: .textBackgroundColor) : Color.clear))
+                .overlay(RoundedRectangle(cornerRadius: 4)
+                    .stroke(focused ? DS.accentBorderSubtle : Color.clear, lineWidth: 0.5))
+                .onAppear { typing = "\(displayed)" }
+                // Keep the field in sync when the value changes from
+                // outside (slider commit, HID reconcile, profile switch)
+                // — but only while the user isn't actively typing, so
+                // we don't overwrite what they're mid-way through.
+                .onChange(of: displayed) { _, new in
+                    if !focused { typing = "\(new)" }
+                }
+                .onSubmit {
+                    commitTyping()
+                }
+                .onChange(of: focused) { _, isFocused in
+                    if !isFocused { commitTyping() }
+                }
         }
     }
 
