@@ -15,12 +15,15 @@ struct PillPicker<T: Hashable>: View {
     /// Fixed width per segment, so pickers stacked together line up
     /// segment-for-segment instead of each stretching to its own count.
     var segmentWidth: CGFloat? = nil
+    /// The main control of its section: 36 pt track instead of 28 pt.
+    var prominent: Bool = false
 
     var body: some View {
         if #available(macOS 27.0, *) {
             NativePill(selection: $selection,
                        labels: options.map { NSLocalizedString(Self.key($0.1), comment: "") },
-                       values: options.map(\.0), fill: fill, segmentWidth: segmentWidth)
+                       values: options.map(\.0), fill: fill, segmentWidth: segmentWidth,
+                       size: prominent ? .extraLarge : .large)
                 .fixedSize(horizontal: !fill, vertical: true)
         } else {
             DrawnPill(selection: $selection, options: options, fill: fill)
@@ -40,6 +43,7 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
     let values: [T]
     let fill: Bool
     let segmentWidth: CGFloat?
+    let size: NSControl.ControlSize
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -49,8 +53,7 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
                                    action: #selector(Coordinator.changed(_:)))
         c.role = .tabs
         c.borderShape = .capsule
-        // Large = 28 pt track, the height Find My's switcher uses.
-        c.controlSize = .large
+        c.controlSize = size
         c.segmentDistribution = .fillEqually
         if let w = segmentWidth {
             for i in 0..<labels.count { c.setWidth(w, forSegment: i) }
@@ -65,7 +68,7 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
         // SwiftUI pushes the surrounding `.controlSize` into the NSView on
         // every update (rows use .small for their buttons), which shrank
         // the track to 20 pt. Re-pin the Find My size here.
-        if c.controlSize != .large { c.controlSize = .large; c.invalidateIntrinsicContentSize() }
+        if c.controlSize != size { c.controlSize = size; c.invalidateIntrinsicContentSize() }
         context.coordinator.onSelect = { i in selection = values[i] }
         if c.segmentCount != labels.count { c.segmentCount = labels.count }
         for (i, l) in labels.enumerated() where c.label(forSegment: i) != l { c.setLabel(l, forSegment: i) }

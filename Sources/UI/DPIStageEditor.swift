@@ -63,11 +63,26 @@ private struct DPIStageRow: View {
                               scrub: $xScrub)
             }
 
-            RemoveStageButton(enabled: canRemove, onRemove: removeSelf)
+            HStack(spacing: 6) {
+                StageIconButton(symbol: "minus", enabled: canRemove,
+                                help: "Remove this stage", action: removeSelf)
+                StageIconButton(symbol: "plus", enabled: dpi.stages.count < 5,
+                                help: "Add a stage after this one", action: insertAfter)
+            }
         }
         .padding(.horizontal, DS.s4)
         .padding(.vertical, 6)
         .frame(minHeight: dpi.xyIndependent ? 64 : 44)
+    }
+
+    /// New stage right after this one, starting at this stage's DPI.
+    private func insertAfter() {
+        let target = idx
+        DispatchQueue.main.async {
+            guard dpi.stages.count < 5, dpi.stages.indices.contains(target) else { return }
+            dpi.stages.insert(dpi.stages[target], at: target + 1)
+            if dpi.activeStage > target + 1 { dpi.activeStage += 1 }
+        }
     }
 
     private func activate() {
@@ -217,32 +232,29 @@ private struct DPIAxisEditor: View {
     }
 }
 
-// Small trailing "−" button that removes the row. Extracted from
-// DPIStageRow so it can carry its own hover state — the row-level minus
-// used to have no visual feedback on hover, which made it easy to
-// mistake for a static glyph.
-private struct RemoveStageButton: View {
+/// Small round +/− button at the end of a stage row. Neutral grey with a
+/// slightly darker fill on hover, like System Settings' list buttons.
+private struct StageIconButton: View {
+    let symbol: String
     let enabled: Bool
-    let onRemove: () -> Void
+    let help: LocalizedStringKey
+    let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: onRemove) {
-            Image(systemName: "minus")
+        Button(action: action) {
+            Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .frame(width: 22, height: 22)
-                .foregroundStyle(isHovered && enabled ? Color.red : .secondary)
-                .background(
-                    Circle().fill(isHovered && enabled
-                                  ? Color.red.opacity(0.14)
-                                  : Color.secondary.opacity(0.10))
-                )
-                .animation(.easeInOut(duration: 0.12), value: isHovered)
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(Color.primary.opacity(isHovered && enabled ? 0.12 : 0.06)))
+                .contentShape(Circle())
+                .animation(.easeOut(duration: 0.12), value: isHovered)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
-        .onHover { isHovered = $0 && enabled }
-        .help("Remove this stage")
+        .onHover { isHovered = $0 }
+        .help(help)
     }
 }

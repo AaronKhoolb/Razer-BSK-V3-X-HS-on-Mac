@@ -57,7 +57,7 @@ struct LightingPane: View {
                 get: { mode },
                 set: { setMode($0) }
             ), options: LightingEffect.Mode.allCases.map { ($0, LocalizedStringKey($0.label)) },
-               fill: true)
+               fill: true, prominent: true)
 
             Text(LocalizedStringKey(subtitle(for: mode)))
                 .font(.system(size: DS.fCaption))

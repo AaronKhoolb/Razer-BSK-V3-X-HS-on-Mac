@@ -563,3 +563,6 @@
 "Hypershift applies while the Hypershift button is held." = "按住 Hypershift 键时使用 Hypershift 层。";
 "Apps for %@" = "%@ 的触发 App";
 "Add another app" = "再添加一个 App";
+"Manage profiles…" = "管理配置文件…";
+"Add a stage after this one" = "在这个档位后面添加一个";
+"Click a stage to make it active. The DPI button on the mouse cycles through them. Up to 5 stages." = "点一个档位设为当前档位，鼠标上的 DPI 键会在这些档位间循环。最多 5 个档位。";

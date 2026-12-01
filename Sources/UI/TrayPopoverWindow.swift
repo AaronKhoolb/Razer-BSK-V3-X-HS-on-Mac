@@ -34,6 +34,14 @@ final class TrayPopoverWindow: NSPanel {
                     v.bottomAnchor.constraint(equalTo: root.bottomAnchor),
                 ])
             }
+            // Clip everything to the rounded shape. The glass view paints a
+            // faint edge glow (alpha ~3%) into the square corners; with that
+            // the window server computes the shadow from the full rectangle
+            // and a rectangular outline shows around the popover.
+            root.wantsLayer = true
+            root.layer?.cornerRadius = Self.radius
+            root.layer?.cornerCurve = .continuous
+            root.layer?.masksToBounds = true
             effect = root
         } else {
             let v = NSVisualEffectView()

@@ -12,14 +12,8 @@ struct SensitivityPane: View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsGroup("Sensitivity stages") {
                 DPIStagesList(dpi: $dpi)
-                SettingRow("\(dpi.stages.count) of 5 stages") {
-                    Button(action: addStage) {
-                        Label("Add Stage", systemImage: "plus")
-                    }
-                    .disabled(dpi.stages.count >= 5)
-                }
             }
-            GroupFootnote("Click a stage to make it active. The DPI button on the mouse cycles through them.")
+            GroupFootnote("Click a stage to make it active. The DPI button on the mouse cycles through them. Up to 5 stages.")
         }
         SettingsGroup {
             SettingRow("Separate X and Y sensitivity", isOn: Binding(
@@ -35,11 +29,6 @@ struct SensitivityPane: View {
                 }
             ))
         }
-    }
-    private func addStage() {
-        guard dpi.stages.count < 5 else { return }
-        let last = dpi.stages.last.map { max($0.x, $0.y) } ?? 1600
-        dpi.stages.append(DPIStageValue(x: last, y: last))
     }
 }
 
@@ -458,7 +447,7 @@ struct ButtonsPane: View {
                             editCallouts = draft.calloutOverrides
                             editingHotspots = true
                         } label: {
-                            Text("Edit hotspots")
+                            Text("Edit hotspots").frame(minWidth: 96)
                         }
                         .help(LocalizedStringKey("Fine-tune where callouts point at the mouse image."))
                     }

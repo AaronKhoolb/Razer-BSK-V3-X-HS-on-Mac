@@ -343,7 +343,9 @@ private struct Sidebar: View {
                 .padding(.bottom, 14)
 
             sectionLabel("Profile")
-            ProfilePicker()
+            ProfilePicker(onManage: {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { selection = .profile }
+            })
                 .padding(.horizontal, 8)
                 .padding(.bottom, 12)
 
@@ -425,51 +427,26 @@ private struct Sidebar: View {
 // ─── Profile picker ──────────────────────────────────────────────────
 
 private struct ProfilePicker: View {
+    let onManage: () -> Void
     @ObservedObject private var store = SettingsStore.shared
-    @State private var renaming: UUID? = nil
-    @State private var draftName: String = ""
-    /// UUID pending deletion — presented via `.confirmationDialog`. Delete is
-    /// irreversible (no undo, no trash) and profiles hold serious tuning, so
-    /// a one-click destructive menu item was too dangerous.
-    @State private var pendingDelete: Profile? = nil
 
     var body: some View {
         Menu {
-            SwiftUI.Section("Switch profile") {
-                ForEach(store.file.profiles) { p in
-                    Button {
-                        store.setActive(p.id)
-                    } label: {
-                        if p.id == store.file.activeID {
-                            Label(p.name, systemImage: "checkmark")
-                        } else {
-                            Text(p.name)
-                        }
-                    }
-                }
+            // Inline picker: AppKit draws the checkmark on the current profile.
+            Picker("Switch profile", selection: Binding(
+                get: { store.file.activeID },
+                set: { store.setActive($0) }
+            )) {
+                ForEach(store.file.profiles) { p in Text(verbatim: p.name).tag(p.id) }
             }
+            .pickerStyle(.inline)
             Toggle("Switch automatically", isOn: Binding(
                 get: { store.file.autoSwitch },
                 set: { store.setAutoSwitch($0) }))
             Divider()
-            Button {
-                let name = "Profile \(store.file.profiles.count + 1)"
-                store.addProfile(name: name)
-            } label: { Label("New profile", systemImage: "plus") }
-            Button {
-                store.duplicateActive()
-            } label: { Label("Duplicate active", systemImage: "plus.square.on.square") }
-            if let active = store.file.profiles.first(where: { $0.id == store.file.activeID }) {
-                Button {
-                    draftName = active.name
-                    renaming = active.id
-                } label: { Label("Rename active", systemImage: "pencil") }
-                if store.file.profiles.count > 1 {
-                    Button(role: .destructive) {
-                        pendingDelete = active
-                    } label: { Label("Delete active", systemImage: "trash") }
-                }
-            }
+            // New / duplicate / rename / delete live on the Profiles page
+            // (each profile's … menu); this menu only switches.
+            Button("Manage profiles…") { onManage() }
         } label: {
             // Padding + background live OUTSIDE this label — the
             // `.borderlessButton` menu style adds its own implicit
@@ -506,34 +483,6 @@ private struct ProfilePicker: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.primary.opacity(0.05))
         )
-        .sheet(item: $renaming) { id in
-            RenameSheet(name: $draftName) { newName in
-                let trimmed = newName.trimmingCharacters(in: .whitespaces)
-                if !trimmed.isEmpty { store.renameProfile(id, to: trimmed) }
-                renaming = nil
-            } onCancel: { renaming = nil }
-        }
-        .confirmationDialog(
-            // NB: `confirmationDialog(_:isPresented:...)` accepts a
-            // LocalizedStringKey — passing "Delete profile \"%@\"?" would
-            // be redundant since the profile name isn't itself localizable.
-            // We localize the title by formatting via String(localized:).
-            pendingDelete.map { String(localized: "Delete profile \"\($0.name)\"?") } ?? "",
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingDelete
-        ) { profile in
-            Button("Delete", role: .destructive) {
-                store.deleteProfile(profile.id)
-                pendingDelete = nil
-            }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-        } message: { _ in
-            Text("This can't be undone. All settings on this profile will be lost.")
-        }
     }
 
     private var activeName: String {
@@ -545,36 +494,12 @@ private struct ProfilePicker: View {
     }
 }
 
-// Needed by `.sheet(item: $renaming)` where `renaming` is `UUID?`. Declared
+// Needed by `.sheet(item:)` bindings typed `UUID?` (ProfilePane). Declared
 // retroactive so a future Foundation-owned conformance doesn't collide.
 extension UUID: @retroactive Identifiable {
     public var id: UUID { self }
 }
 
-
-private struct RenameSheet: View {
-    @Binding var name: String
-    let onSave: (String) -> Void
-    let onCancel: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Rename profile").font(.system(size: 14, weight: .semibold))
-            TextField("Profile name", text: $name)
-                .textFieldStyle(.roundedBorder)
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel, action: onCancel)
-                Button("Save") { onSave(name) }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 320)
-        .liquidGlassSheet()
-    }
-}
 
 private struct SidebarHeader: View {
     @EnvironmentObject var status: Status
