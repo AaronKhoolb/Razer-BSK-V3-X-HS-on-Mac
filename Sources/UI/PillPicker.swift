@@ -12,12 +12,15 @@ struct PillPicker<T: Hashable>: View {
     @Binding var selection: T
     let options: [(T, LocalizedStringKey)]
     var fill: Bool = false
+    /// Fixed width per segment, so pickers stacked together line up
+    /// segment-for-segment instead of each stretching to its own count.
+    var segmentWidth: CGFloat? = nil
 
     var body: some View {
         if #available(macOS 27.0, *) {
             NativePill(selection: $selection,
                        labels: options.map { NSLocalizedString(Self.key($0.1), comment: "") },
-                       values: options.map(\.0), fill: fill)
+                       values: options.map(\.0), fill: fill, segmentWidth: segmentWidth)
                 .fixedSize(horizontal: !fill, vertical: true)
         } else {
             DrawnPill(selection: $selection, options: options, fill: fill)
@@ -36,6 +39,7 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
     let labels: [String]
     let values: [T]
     let fill: Bool
+    let segmentWidth: CGFloat?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -45,8 +49,12 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
                                    action: #selector(Coordinator.changed(_:)))
         c.role = .tabs
         c.borderShape = .capsule
-        c.segmentDistribution = fill ? .fillEqually : .fit
-        if fill {
+        // Large = 28 pt track, the height Find My's switcher uses.
+        c.controlSize = .large
+        c.segmentDistribution = .fillEqually
+        if let w = segmentWidth {
+            for i in 0..<labels.count { c.setWidth(w, forSegment: i) }
+        } else if fill {
             c.setContentHuggingPriority(.defaultLow, for: .horizontal)
             c.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
@@ -64,7 +72,8 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
         let h = nsView.intrinsicContentSize.height
-        return fill ? CGSize(width: proposal.width ?? nsView.intrinsicContentSize.width, height: h) : nil
+        return fill && segmentWidth == nil
+            ? CGSize(width: proposal.width ?? nsView.intrinsicContentSize.width, height: h) : nil
     }
 
     final class Coordinator: NSObject {
@@ -97,7 +106,7 @@ private struct DrawnPill<T: Hashable>: View {
                         .foregroundStyle(on ? Color.primary : Color.primary.opacity(0.7))
                         .padding(.horizontal, fill ? 4 : 12)
                         .frame(maxWidth: fill ? .infinity : nil)
-                        .frame(height: 24)
+                        .frame(height: 24)  // + 2 pt track inset each side = 28
                         .background {
                             if on {
                                 Capsule()

@@ -11,6 +11,10 @@ struct TrayPopover: View {
     @ObservedObject private var productImage = ProductImage.shared
     @AppStorage(MenuBarPreference.quickControlsKey) private var showQuickControls = false
 
+    /// Both quick pickers share one segment width, so 125 / 500 / 1000 sit
+    /// under 400 / 800 / 1600 instead of stretching wider than them.
+    private static let quickSegment: CGFloat = 50
+
     let openPanel: () -> Void
     let applyQuick: (AppSettings) -> Void
 
@@ -84,14 +88,14 @@ struct TrayPopover: View {
             PillPicker(selection: Binding(
                 get: { s.dpi.activeStage },
                 set: { v in var n = store.current; n.dpi.activeStage = v; applyQuick(n) }
-            ), options: s.dpi.stages.enumerated().map { (i, st) in (i + 1, LocalizedStringKey(String(st.x))) }, fill: true)
+            ), options: s.dpi.stages.enumerated().map { (i, st) in (i + 1, LocalizedStringKey(String(st.x))) }, segmentWidth: Self.quickSegment)
             .padding(.horizontal, 8).padding(.bottom, 8)
 
             sectionHeader("Report rate")
             PillPicker(selection: Binding(
                 get: { s.pollRateHz },
                 set: { v in var n = store.current; n.pollRateHz = v; applyQuick(n) }
-            ), options: [(125, "125"), (500, "500"), (1000, "1000")], fill: true)
+            ), options: [(125, "125"), (500, "500"), (1000, "1000")], segmentWidth: Self.quickSegment)
             .padding(.horizontal, 8).padding(.bottom, 8)
         }
     }

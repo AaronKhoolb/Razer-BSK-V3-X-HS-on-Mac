@@ -490,7 +490,6 @@
 "Menu bar and Dock" = "菜单栏与 Dock";
 "General" = "通用";
 "Troubleshooting" = "故障排查";
-"Quit BSK V3 X HS" = "退出 BSK V3 X HS";
 "Follow system" = "跟随系统";
 
 /* Profiles pane */
@@ -533,3 +532,25 @@
 "Quick controls in the menu bar" = "菜单栏快捷控制";
 "Adds sensitivity and report rate pickers to the menu bar window. Needs the dongle." = "在菜单栏窗口里显示灵敏度和轮询率切换，需要接收器。";
 "App, device, and updates" = "App、设备与更新";
+"Shown only while this window is open." = "只在这个窗口打开时显示。";
+"Always shown. Open this window from the Dock or Cmd-Tab." = "一直显示，可以从 Dock 或 Cmd-Tab 打开这个窗口。";
+"When hidden, open BSK V3 X HS from Finder or Spotlight." = "隐藏后，可以从访达或聚焦搜索打开 BSK V3 X HS。";
+"Sensitivity and report rate in the menu bar window. Needs the dongle." = "在菜单栏窗口里调灵敏度和轮询率，需要接收器。";
+"Logs every button press, scroll tick and Bluetooth change. The log grows fast." = "记录每次按键、滚动和蓝牙变化，日志增长很快。";
+"Log and settings" = "日志与设置";
+"Device info" = "设备信息";
+"Speed and smoothing" = "速度与平滑";
+"Glide" = "滑行";
+"Snappy" = "干脆";
+"Long" = "较长";
+"Speed is pixels per wheel notch; 1× ≈ macOS default. Glide lasts up to ~400 ms." = "速度是每格滚动的像素数，1× 约等于 macOS 默认值。滑行最长约 400 毫秒。";
+"Sleep after" = "闲置多久后休眠";
+"Mouse reports" = "鼠标当前设置";
+"Low Power Mode below" = "低于此电量进入低功耗";
+"Warn below" = "低于此电量提醒";
+"Again on every further drop." = "之后每下降一格再提醒一次。";
+"Halves LED brightness to extend AA life." = "LED 亮度减半，延长电池寿命。";
+"Low Power Mode is stored in the mouse: below the level it lowers tracking speed and sensor acceleration." = "低功耗设置保存在鼠标里：低于这个电量时会降低追踪速度和传感器加速。";
+"When idle" = "闲置时";
+"Idle time" = "闲置时间";
+"Higher rates lower latency and use a little more battery." = "越高延迟越低，耗电稍多。";

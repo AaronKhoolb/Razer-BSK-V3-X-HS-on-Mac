@@ -53,24 +53,14 @@ struct SensitivityPane: View {
 struct ReportingPane: View {
     @Binding var hz: Int
     var body: some View {
-        Card {
-            // Native segmented picker — on macOS 26 this already
-            // renders with Liquid Glass (glass-pill background, glass
-            // thumb sliding to the selected option). Let it span the
-            // Card's full content width so the glass is legible.
-            PillPicker(selection: $hz, options: [(125, "125 Hz"), (500, "500 Hz"), (1000, "1000 Hz")])
-
-            Text("Higher rates reduce click and movement latency, at the cost of slightly higher battery use.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-
-            Text("Bluetooth is capped at ~125 Hz on macOS. Connect via the 2.4 GHz dongle for 500 or 1000 Hz.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsGroup {
+                SettingRow("Polling rate",
+                           detail: "Higher rates lower latency and use a little more battery.") {
+                    PillPicker(selection: $hz, options: [(125, "125 Hz"), (500, "500 Hz"), (1000, "1000 Hz")])
+                }
+            }
+            GroupFootnote("Bluetooth is capped at ~125 Hz on macOS. Connect via the 2.4 GHz dongle for 500 or 1000 Hz.")
         }
     }
 }
@@ -79,77 +69,37 @@ struct ScrollPane: View {
     @Binding var draft: AppSettings
     var body: some View {
         AccessibilityGate()
-        // Master on/off — System Settings-style row: label + switch,
-        // description underneath. No hero, no "Works over Bluetooth"
-        // pill (that state's already surfaced by the sidebar).
-        Card {
-            Toggle(isOn: $draft.scroll.enabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Enhanced scrolling")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Reverses and smooths the wheel. Trackpad untouched.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .toggleStyle(.rowSwitch)
+        SettingsGroup {
+            SettingRow("Enhanced scrolling",
+                       detail: "Reverses and smooths the wheel. Trackpad untouched.",
+                       isOn: $draft.scroll.enabled)
         }
         Group {
-            Card(title: "Direction") {
-                Toggle("Reverse vertical scroll", isOn: $draft.scroll.reverseVertical)
-                    .toggleStyle(.rowSwitch)
-                Toggle("Reverse horizontal scroll", isOn: $draft.scroll.reverseHorizontal)
-                    .toggleStyle(.rowSwitch)
-                Text("Pairs with macOS's Natural scrolling — wheel goes Windows-style, trackpad stays natural.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 2)
-            }
-            Card(title: "Speed") {
-                HStack(spacing: 16) {
-                    Text(String(format: "%.2f×", draft.scroll.speed))
-                        .font(.system(size: 14, weight: .semibold))
-                        .monospacedDigit()
-                        .frame(width: 68, alignment: .leading)
-                    Slider(value: $draft.scroll.speed, in: 0.25...3.0,
-                           onEditingChanged: SliderCommitCoordinator.editingChanged)
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsGroup("Direction") {
+                    SettingRow("Reverse vertical scroll", isOn: $draft.scroll.reverseVertical)
+                    SettingRow("Reverse horizontal scroll", isOn: $draft.scroll.reverseHorizontal)
                 }
-                HStack {
-                    Text("0.25×").font(.system(size: 10)).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("3.00×").font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-                Text("Pixels per wheel notch. 1× ≈ macOS default.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 2)
+                GroupFootnote("Pairs with macOS's Natural scrolling — wheel goes Windows-style, trackpad stays natural.")
             }
-            Card(title: "Smoothing") {
-                Toggle(isOn: $draft.scroll.smoothingEnabled) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Interpolate between ticks").font(.system(size: 13, weight: .medium))
-                        Text("Turns each notch into a short glide. Off keeps raw steps.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                }.toggleStyle(.rowSwitch)
-                HStack(spacing: 16) {
-                    Text(String(format: "%d%%", Int((draft.scroll.smoothness * 100).rounded())))
-                        .font(.system(size: 14, weight: .semibold))
-                        .monospacedDigit()
-                        .frame(width: 68, alignment: .leading)
-                    Slider(value: $draft.scroll.smoothness, in: 0...1,
-                           onEditingChanged: SliderCommitCoordinator.editingChanged)
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsGroup("Speed and smoothing") {
+                    SliderRow(title: "Speed",
+                              valueText: String(format: "%.2f×", draft.scroll.speed),
+                              value: $draft.scroll.speed, range: 0.25...3.0,
+                              minLabel: "0.25×", maxLabel: "3.00×")
+                    SettingRow("Interpolate between ticks",
+                               detail: "Turns each notch into a short glide. Off keeps raw steps.",
+                               isOn: $draft.scroll.smoothingEnabled)
+                    SliderRow(title: "Glide",
+                              valueText: "\(Int((draft.scroll.smoothness * 100).rounded()))%",
+                              value: $draft.scroll.smoothness, range: 0...1,
+                              minLabel: String(localized: "Snappy"), maxLabel: String(localized: "Long"))
                         .disabled(!draft.scroll.smoothingEnabled)
                 }
-                HStack {
-                    Text("Snappy (0%)").font(.system(size: 10)).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("Glide (100%)").font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-                Text("Higher = longer glide, up to ~400 ms. Snappier feels closer to a raw wheel.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 2)
+                GroupFootnote("Speed is pixels per wheel notch; 1× ≈ macOS default. Glide lasts up to ~400 ms.")
             }
         }
-        // Uniform dim when the master is off — beats per-Toggle .disabled
-        // (some things dim, others don't) and gives the pane a single
-        // "feature paused" affordance.
         .disabled(!draft.scroll.enabled)
         .opacity(draft.scroll.enabled ? 1.0 : 0.5)
     }
@@ -158,156 +108,70 @@ struct ScrollPane: View {
 struct PowerPane: View {
     @EnvironmentObject var status: Status
     @Binding var draft: AppSettings
-    /// Below this the bar turns red AND surfaces a warning glyph — never
-    /// rely on color alone (WCAG). Aligns with macOS's own "low battery"
-    /// threshold in Battery preferences.
+    /// Below this the bar turns red. Aligns with macOS's own low-battery level.
     private let batteryWarnPct = 20
     var body: some View {
-        Card(title: "Battery level") {
-            // Native ProgressView — matches System Settings' battery
-            // presentation. Tint flips red under the warn threshold so
-            // the bar itself carries the "low" signal; no separate
-            // icon overlay needed.
-            HStack(spacing: 20) {
-                ProgressView(value: Double(status.battery ?? 0), total: 100)
-                    .progressViewStyle(.linear)
-                    .tint(fill)
-                    .frame(maxWidth: 260)
-                Text(status.battery.map { "\($0)%" } ?? "—")
-                    .font(.system(size: 22, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(status.awake ? .primary : .secondary)
-                Spacer()
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsGroup("Battery") {
+                SettingRow("Battery level") {
+                    HStack(spacing: 12) {
+                        ProgressView(value: Double(status.battery ?? 0), total: 100)
+                            .progressViewStyle(.linear)
+                            .tint(fill)
+                            .frame(width: 160)
+                        Text(status.battery.map { "\($0)%" } ?? "—")
+                            .font(.system(size: DS.fMediumBody, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(status.awake ? .primary : .secondary)
+                            .frame(width: 40, alignment: .trailing)
+                    }
+                }
             }
-            Text(status.connection == .bluetooth
-                 ? "1× AA. macOS refreshes the reading every ~30 s."
-                 : "1× AA. Smoothed over 30 min to hide AA voltage recovery.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
+            GroupFootnote(status.connection == .bluetooth
+                          ? "1× AA. macOS refreshes the reading every ~30 s."
+                          : "1× AA. Smoothed over 30 min to hide AA voltage recovery.")
         }
-        Card(title: "Idle sleep") {
-            // Over BT the idle-timer write reaches the mouse through the
-            // Razer vendor protocol which isn't exposed on that transport
-            // — surface the reason inline so users don't wonder why the
-            // slider isn't landing.
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsGroup("Idle sleep") {
+                SliderRow(title: "Sleep after",
+                          valueText: "\(draft.idleMinutes) min",
+                          value: Binding(get: { Double(draft.idleMinutes) },
+                                         set: { draft.idleMinutes = Int($0.rounded()) }),
+                          range: 1...15, step: 1,
+                          minLabel: "1 min", maxLabel: "15 min")
+                    .disabled(status.connection != .dongle)
+                ValueRow("Mouse reports", status.idleActual.map { "\($0) min" } ?? "—")
+            }
             if status.connection == .bluetooth {
-                HStack(spacing: 6) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text("Requires the HyperSpeed dongle.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }.padding(.bottom, 4)
+                GroupFootnote("Requires the HyperSpeed dongle.")
+            } else if let actual = status.idleActual, actual != draft.idleMinutes {
+                GroupFootnote("Mouse reports \(actual) min — firmware may ignore custom idle time.")
+            } else {
+                GroupFootnote("How long without input before the radio sleeps. Shorter = better battery, slower wake.")
             }
-            // What the mouse currently reports — pulled fresh from hardware
-            // on connect (see DeviceController.syncFromHardware).
-            HStack(spacing: 6) {
-                Text("Mouse is currently set to")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-                Text(status.idleActual.map { "\($0) min" } ?? "—")
-                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-            }.padding(.bottom, 6)
-            HStack(spacing: 16) {
-                Text("\(draft.idleMinutes) min")
-                    .font(.system(size: 14, weight: .semibold))
-                    .monospacedDigit()
-                    .frame(width: 68, alignment: .leading)
-                Slider(
-                    value: Binding(get: { Double(draft.idleMinutes) },
-                                   set: { draft.idleMinutes = Int($0.rounded()) }),
-                    in: 1...15,
-                    onEditingChanged: SliderCommitCoordinator.editingChanged
-                )
-                .disabled(status.connection != .dongle)
-            }
-            .opacity(status.connection == .dongle ? 1.0 : 0.6)
-            HStack {
-                Text("1 min").font(.system(size: 10)).foregroundStyle(.secondary)
-                Spacer()
-                Text("15 min").font(.system(size: 10)).foregroundStyle(.secondary)
-            }
-            // Read-back verification. If the mouse silently ignored our idle
-            // write, tell the user rather than let them keep guessing.
-            if let actual = status.idleActual, actual != draft.idleMinutes {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange).font(.system(size: 11))
-                    Text("Mouse reports \(actual) min — firmware may ignore custom idle time.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }.padding(.top, 6)
-            }
-            Text("How long without input before the radio sleeps. Shorter = better battery, slower wake.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
         }
-        // Low-battery behaviour card. Matches Synapse's "battery low"
-        // section — one shared threshold, two toggles for what triggers
-        // (notification, LED auto-dim). Kept in Power pane so all battery-
-        // related knobs sit under one section header. Threshold spans the
-        // full 1–100 range so users who want a notification on every 1%
-        // drop can park the slider at 100 and let the per-drop cadence in
-        // checkLowBatteryEvent do the rest.
-        // Synapse's "LOW POWER MODE": the threshold is stored in the mouse,
-        // which lowers tracking speed and sensor acceleration by itself
-        // once the battery drops below it. Same 5…100 / step 5 slider.
-        Card(title: "Low Power Mode") {
-            HStack(spacing: 16) {
-                Text("\(draft.lowBattery.lowPowerPercent)%")
-                    .font(.system(size: 14, weight: .semibold))
-                    .monospacedDigit()
-                    .frame(width: 68, alignment: .leading)
-                Slider(
-                    value: Binding(
-                        get: { Double(draft.lowBattery.lowPowerPercent) },
-                        set: { draft.lowBattery.lowPowerPercent = Int(($0 / 5).rounded()) * 5 }
-                    ),
-                    in: 5...100,
-                    onEditingChanged: SliderCommitCoordinator.editingChanged
-                )
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsGroup("Low battery") {
+                SliderRow(title: "Low Power Mode below",
+                          valueText: "\(draft.lowBattery.lowPowerPercent)%",
+                          value: Binding(get: { Double(draft.lowBattery.lowPowerPercent) },
+                                         set: { draft.lowBattery.lowPowerPercent = Int(($0 / 5).rounded()) * 5 }),
+                          range: 5...100,
+                          minLabel: "5%", maxLabel: "100%")
+                SliderRow(title: "Warn below",
+                          valueText: "\(draft.lowBattery.threshold)%",
+                          value: Binding(get: { Double(draft.lowBattery.threshold) },
+                                         set: { draft.lowBattery.threshold = Int($0.rounded()) }),
+                          range: 1...100,
+                          minLabel: "1%", maxLabel: "100%")
+                SettingRow("Show HUD at threshold",
+                           detail: "Again on every further drop.",
+                           isOn: $draft.lowBattery.alertEnabled)
+                SettingRow("Dim LED at threshold",
+                           detail: "Halves LED brightness to extend AA life.",
+                           isOn: $draft.lowBattery.dimLEDEnabled)
             }
-            HStack {
-                Text("5%").font(.system(size: 10)).foregroundStyle(.secondary)
-                Spacer()
-                Text("100%").font(.system(size: 10)).foregroundStyle(.secondary)
-            }
-            Text("When wireless, the mouse enters Low Power Mode below this battery level: tracking speed and sensor acceleration are reduced to save battery. Stored in the mouse.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
-        }
-        Card(title: "Low battery") {
-            HStack(spacing: 16) {
-                Text("\(draft.lowBattery.threshold)%")
-                    .font(.system(size: 14, weight: .semibold))
-                    .monospacedDigit()
-                    .frame(width: 68, alignment: .leading)
-                Slider(
-                    value: Binding(
-                        get: { Double(draft.lowBattery.threshold) },
-                        set: { draft.lowBattery.threshold = Int($0.rounded()) }
-                    ),
-                    in: 1...100,
-                    onEditingChanged: SliderCommitCoordinator.editingChanged
-                )
-            }
-            HStack {
-                Text("1%").font(.system(size: 10)).foregroundStyle(.secondary)
-                Spacer()
-                Text("100%").font(.system(size: 10)).foregroundStyle(.secondary)
-            }
-            Divider().opacity(0.4).padding(.vertical, 2)
-            Toggle(isOn: $draft.lowBattery.alertEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Show HUD at threshold").font(.system(size: 13, weight: .medium))
-                    Text("Pops a battery HUD in the top-right when the reading crosses the threshold, then again on every further drop.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.rowSwitch)
-            Toggle(isOn: $draft.lowBattery.dimLEDEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Dim LED at threshold").font(.system(size: 13, weight: .medium))
-                    Text("Cut LED brightness in half to extend AA life. Doesn't touch flash.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.rowSwitch)
+            GroupFootnote("Low Power Mode is stored in the mouse: below the level it lowers tracking speed and sensor acceleration.")
         }
     }
     private var fill: Color {
@@ -336,49 +200,38 @@ struct DevicePane: View {
     }
 
     var body: some View {
-        Card(title: "Hardware") {
-            InfoRow("Product", "Razer Basilisk V3 X HyperSpeed")
-            InfoRow("USB VID / PID", "0x1532 / 0x00B9", mono: true)
-            InfoRow("Firmware",
-                    vendorReadValue(status.firmware.map { "v\($0)" }),
-                    mono: status.firmware != nil)
-            InfoRow("Serial",
-                    vendorReadValue(status.serial),
-                    mono: status.serial != nil)
-            InfoRow("Connection", connectionLabel)
-            HStack(spacing: 10) {
-                Button {
-                    Task { await controller.refresh() }
-                } label: {
-                    Label("Refresh from mouse", systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity)
-                }
-                .disabled(status.connection == .none)
-                .help({
-                    switch status.connection {
-                    case .dongle:    return LocalizedStringKey("Re-read onboard settings")
-                    case .bluetooth: return LocalizedStringKey("Re-read battery")
-                    case .none:      return LocalizedStringKey("Mouse not connected")
+        SettingsGroup("Hardware") {
+            ValueRow("Product", "Razer Basilisk V3 X HyperSpeed")
+            ValueRow("USB VID / PID", "0x1532 / 0x00B9")
+            ValueRow("Firmware", vendorReadValue(status.firmware.map { "v\($0)" }))
+            ValueRow("Serial", vendorReadValue(status.serial))
+            ValueRow("Connection", connectionLabel)
+            SettingRow("Device info") {
+                HStack(spacing: 8) {
+                    Button("Refresh") { Task { await controller.refresh() } }
+                        .disabled(status.connection == .none)
+                        .help({
+                            switch status.connection {
+                            case .dongle:    return LocalizedStringKey("Re-read onboard settings")
+                            case .bluetooth: return LocalizedStringKey("Re-read battery")
+                            case .none:      return LocalizedStringKey("Mouse not connected")
+                            }
+                        }())
+                    Button("Copy") {
+                        let info = [
+                            "Product: Razer Basilisk V3 X HyperSpeed",
+                            "VID/PID: 0x1532 / 0x00B9",
+                            "Firmware: \(status.firmware.map { "v\($0)" } ?? "—")",
+                            "Serial: \(status.serial ?? "—")",
+                            "Connection: \(connectionLabel)",
+                            "Battery: \(status.battery.map { "\($0)%" } ?? "—")",
+                        ].joined(separator: "\n")
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(info, forType: .string)
                     }
-                }())
-                Button {
-                    let info = [
-                        "Product: Razer Basilisk V3 X HyperSpeed",
-                        "VID/PID: 0x1532 / 0x00B9",
-                        "Firmware: \(status.firmware.map { "v\($0)" } ?? "—")",
-                        "Serial: \(status.serial ?? "—")",
-                        "Connection: \(connectionLabel)",
-                        "Battery: \(status.battery.map { "\($0)%" } ?? "—")",
-                    ].joined(separator: "\n")
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(info, forType: .string)
-                } label: {
-                    Label("Copy device info", systemImage: "doc.on.doc")
-                        .frame(maxWidth: .infinity)
                 }
+                .controlSize(.small)
             }
-            .buttonStyle(.bordered)
-            .padding(.top, 4)
         }
     }
 }
@@ -396,30 +249,23 @@ struct AppPane: View {
     private var dockModeDetail: String {
         switch dockMode {
         case .never: "Menu bar only."
-        case .whilePanelOpen: "The Dock icon appears while the panel is open and goes away when it closes."
-        case .always: "The Dock icon stays while the app runs in the background. Open the panel from the Dock or Cmd-Tab."
+        case .whilePanelOpen: "Shown only while this window is open."
+        case .always: "Always shown. Open this window from the Dock or Cmd-Tab."
         }
     }
 
     var body: some View {
-        Card(title: "Menu bar and Dock") {
-            SettingToggle("Show in menu bar",
-                          detail: "When hidden, open BSK V3 X HS again from Finder or Spotlight to access this panel.",
-                          isOn: $menuBarVisible)
-            SettingToggle("Show battery percentage", isOn: $menuBarBatteryPercentage)
+        SettingsGroup("Menu bar and Dock") {
+            SettingRow("Show in menu bar",
+                       detail: "When hidden, open BSK V3 X HS from Finder or Spotlight.",
+                       isOn: $menuBarVisible)
+            SettingRow("Show battery percentage", isOn: $menuBarBatteryPercentage)
                 .disabled(!menuBarVisible)
-            SettingToggle("Quick controls in the menu bar",
-                          detail: "Adds sensitivity and report rate pickers to the menu bar window. Needs the dongle.",
-                          isOn: $menuBarQuickControls)
+            SettingRow("Quick controls in the menu bar",
+                       detail: "Sensitivity and report rate in the menu bar window. Needs the dongle.",
+                       isOn: $menuBarQuickControls)
                 .disabled(!menuBarVisible)
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Show in Dock").font(.system(size: 13, weight: .medium))
-                    Text(LocalizedStringKey(dockModeDetail))
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
+            SettingRow("Show in Dock", detail: LocalizedStringKey(dockModeDetail)) {
                 Picker("", selection: $dockMode) {
                     ForEach(MenuBarPreference.DockMode.allCases) { m in
                         Text(LocalizedStringKey(m.label)).tag(m)
@@ -433,29 +279,14 @@ struct AppPane: View {
                 }
             }
         }
-        Card(title: "General") {
-            SettingToggle("Launch at login", isOn: Binding(
-                get: { loginItem.isEnabled },
-                set: { loginItem.setEnabled($0) }
-            ))
-            if let err = loginItem.lastError {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange).font(.system(size: 11))
-                    Text(err).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-            }
-            Divider().opacity(0.4)
+        SettingsGroup("General") {
+            SettingRow("Launch at login",
+                       detail: loginItem.lastError.map { LocalizedStringKey($0) },
+                       isOn: Binding(get: { loginItem.isEnabled },
+                                     set: { loginItem.setEnabled($0) }))
             // Each label stays in its own language so users can find their
             // choice even when the current UI is in a language they don't read.
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Language").font(.system(size: 13, weight: .medium))
-                    Text("Applies after the app restarts.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                Spacer()
+            SettingRow("Language", detail: "Applies after the app restarts.") {
                 Picker("", selection: Binding(
                     get: { LanguagePreference.current },
                     set: { newValue in
@@ -474,42 +305,29 @@ struct AppPane: View {
         }
         DevicePane()
         UpdatesCard()
-        Card(title: "Troubleshooting") {
-            SettingToggle("Debug logging",
-                          detail: "Records every button press, scroll tick, and Bluetooth state change to the log. Only enable while investigating a specific issue — the log grows fast.",
-                          isOn: $debugLoggingEnabled)
+        SettingsGroup("Troubleshooting") {
+            SettingRow("Debug logging",
+                       detail: Log.debugOverriddenByEnv
+                           ? "Overridden by the BSKV3XHS_DEBUG environment variable this session."
+                           : "Logs every button press, scroll tick and Bluetooth change. The log grows fast.",
+                       isOn: $debugLoggingEnabled)
                 .disabled(Log.debugOverriddenByEnv)
-            if Log.debugOverriddenByEnv {
-                Text("Overridden by the BSKV3XHS_DEBUG environment variable this session.")
-                    .font(.system(size: 10)).foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+            SettingRow("Log and settings") {
+                HStack(spacing: 8) {
+                    Button("Show log") { NSWorkspace.shared.activateFileViewerSelecting([Log.fileURL]) }
+                    Button("Clear log") { Log.clear() }
+                        .help("Wipe /tmp/bskv3xhs.log so the next repro starts fresh.")
+                    Button("Show settings.json") {
+                        NSWorkspace.shared.activateFileViewerSelecting([SettingsStore.shared.fileURL])
+                    }
+                }
+                .controlSize(.small)
             }
-            HStack(spacing: 10) {
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([Log.fileURL])
-                } label: {
-                    Label("Show log", systemImage: "text.magnifyingglass").frame(maxWidth: .infinity)
-                }
-                Button {
-                    Log.clear()
-                } label: {
-                    Label("Clear log", systemImage: "trash").frame(maxWidth: .infinity)
-                }
-                .help("Wipe /tmp/bskv3xhs.log so the next repro starts fresh.")
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([SettingsStore.shared.fileURL])
-                } label: {
-                    Label("Show settings.json", systemImage: "folder").frame(maxWidth: .infinity)
-                }
+            SettingRow("Quit BSK V3 X HS") {
+                Button("Quit", role: .destructive) { NSApp.terminate(nil) }
+                    .controlSize(.small)
             }
-            .buttonStyle(.bordered)
         }
-        Button(role: .destructive) {
-            NSApp.terminate(nil)
-        } label: {
-            Label("Quit BSK V3 X HS", systemImage: "power").frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered)
     }
 
     /// Ask whether to relaunch now so the new language kicks in. Users
@@ -771,40 +589,37 @@ private struct PermissionCard: View {
 private struct UpdatesCard: View {
     @ObservedObject private var updater = Updater.shared
     var body: some View {
-        Card(title: "Updates") {
-            HStack(spacing: 10) {
-                Text("Version \(Updater.currentVersion)").font(.system(size: 13, weight: .medium))
-                Spacer()
+        SettingsGroup("Updates") {
+            SettingRow("Version \(Updater.currentVersion)", detail: statusLine) {
                 switch updater.state {
                 case .available(let r):
-                    Button("Install \(r.version)") { Task { await updater.install() } }
-                        .buttonStyle(.borderedProminent)
-                    Button("Release notes") { NSWorkspace.shared.open(r.pageURL) }
-                        .buttonStyle(.bordered)
+                    HStack(spacing: 8) {
+                        Button("Release notes") { NSWorkspace.shared.open(r.pageURL) }
+                        Button("Install \(r.version)") { Task { await updater.install() } }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .controlSize(.small)
                 case .checking, .installing:
                     ProgressView().controlSize(.small)
                 default:
                     Button("Check for updates") { Task { await updater.check() } }
-                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                 }
             }
-            Group {
-                switch updater.state {
-                case .upToDate:   Text("You have the latest version.")
-                case .installing: Text("Downloading and installing… The app restarts when it's done.")
-                case .available:  Text("Installing keeps your settings and macOS permissions.")
-                case .failed(let e): Text("Update failed: \(e)")
-                default: EmptyView()
-                }
-            }
-            .font(.system(size: 11)).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-            Divider().opacity(0.4)
-            SettingToggle("Check for updates automatically", isOn: Binding(
+            SettingRow("Check for updates automatically", isOn: Binding(
                 get: { updater.autoCheck },
                 set: { updater.autoCheck = $0; if $0 { updater.startAutomaticChecks() } }
             ))
+        }
+    }
+
+    private var statusLine: LocalizedStringKey? {
+        switch updater.state {
+        case .upToDate:   return "You have the latest version."
+        case .installing: return "Downloading and installing… The app restarts when it's done."
+        case .available:  return "Installing keeps your settings and macOS permissions."
+        case .failed(let e): return "Update failed: \(e)"
+        default: return nil
         }
     }
 }

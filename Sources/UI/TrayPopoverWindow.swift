@@ -17,10 +17,24 @@ final class TrayPopoverWindow: NSPanel {
     init<V: View>(root: V) {
         let host = NSHostingView(rootView: root)
         if #available(macOS 26.0, *) {
+            // Glass as a background *sibling* of the content, not its
+            // contentView. Inside contentView AppKit renders controls in
+            // their vibrant form (the tabs-role segmented thumb turns
+            // grey); laid over the glass they draw like Find My's.
+            let root = NSView()
             let g = NSGlassEffectView()
             g.cornerRadius = Self.radius
-            g.contentView = host
-            effect = g
+            for v in [g, host] as [NSView] {
+                v.translatesAutoresizingMaskIntoConstraints = false
+                root.addSubview(v)
+                NSLayoutConstraint.activate([
+                    v.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                    v.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                    v.topAnchor.constraint(equalTo: root.topAnchor),
+                    v.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+                ])
+            }
+            effect = root
         } else {
             let v = NSVisualEffectView()
             v.material = .menu
@@ -69,13 +83,6 @@ final class TrayPopoverWindow: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
-
-    /// Draw controls in their active state even though the app is not
-    /// frontmost (the window never activates the app). Apple's Weather
-    /// menu extra overrides the same two AppKit hooks on its panel; without
-    /// them the segmented thumb and switches render grey.
-    @objc var _hasActiveAppearance: Bool { true }
-    @objc var _hasActiveControls: Bool { true }
 
 
     /// Places the window under `anchor` (screen coordinates of the status

@@ -111,7 +111,7 @@ struct MainView: View {
             VStack(spacing: 0) {
                 DetailHero(section: selection)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 22) {
                         InputMonitoringGate()
                         // Banner only appears on the Power pane over BT so
                         // users understand *why* the Idle-sleep card is

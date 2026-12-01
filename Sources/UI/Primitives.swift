@@ -170,3 +170,161 @@ private struct SelectableCardStyle: ViewModifier {
             }
     }
 }
+
+// ─── Grouped settings list (System Settings layout) ─────────────────
+//
+// One rounded group, rows separated by inset hairlines, every row the
+// same minimum height (44 pt with a subtitle fits on one line, 36 pt
+// otherwise grows the same way). Label column on the left, control
+// pinned right and vertically centred.
+
+struct SettingsGroup<Content: View>: View {
+    let title: LocalizedStringKey?
+    @ViewBuilder let content: () -> Content
+    init(_ title: LocalizedStringKey? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title; self.content = content
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let title {
+                Text(title)
+                    .font(.system(size: DS.fBody, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 2)
+            }
+            _VariadicView.Tree(GroupLayout()) { content() }
+                .background(DS.cardFill,
+                            in: RoundedRectangle(cornerRadius: DS.rLarge, style: .continuous))
+        }
+    }
+
+    private struct GroupLayout: _VariadicView_MultiViewRoot {
+        func body(children: _VariadicView.Children) -> some View {
+            VStack(spacing: 0) {
+                ForEach(children) { child in
+                    child
+                    if child.id != children.last?.id {
+                        Divider().padding(.leading, DS.s4)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct SettingRow<Control: View>: View {
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey?
+    @ViewBuilder let control: () -> Control
+    init(_ title: LocalizedStringKey, detail: LocalizedStringKey? = nil,
+         @ViewBuilder control: @escaping () -> Control) {
+        self.title = title; self.detail = detail; self.control = control
+    }
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: DS.fMediumBody))
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: DS.fCaption))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 12)
+            control()
+        }
+        .padding(.horizontal, DS.s4)
+        .padding(.vertical, 8)
+        .frame(minHeight: detail == nil ? 40 : 52)
+    }
+}
+
+extension SettingRow {
+    /// Row with a small switch on the right.
+    init(_ title: LocalizedStringKey, detail: LocalizedStringKey? = nil,
+         isOn: Binding<Bool>) where Control == AnyView {
+        self.init(title, detail: detail) {
+            AnyView(Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.small))
+        }
+    }
+}
+
+/// Key / value row inside a SettingsGroup.
+struct ValueRow: View {
+    let title: LocalizedStringKey
+    let value: String
+    init(_ title: LocalizedStringKey, _ value: String) { self.title = title; self.value = value }
+    var body: some View {
+        SettingRow(title) {
+            Text(LocalizedStringKey(value))
+                .font(.system(size: DS.fMediumBody))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+    }
+}
+
+/// Value + slider row inside a SettingsGroup, with min / max captions.
+/// Value column has a fixed width so stacked sliders start at the same x.
+struct SliderRow: View {
+    let title: LocalizedStringKey
+    let valueText: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var step: Double? = nil
+    let minLabel: String
+    let maxLabel: String
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            Text(title).font(.system(size: DS.fMediumBody))
+                .frame(width: 150, alignment: .leading)
+            // Captions sit under the track; the track itself is what the
+            // title and value centre on, so they get matching padding above.
+            VStack(spacing: 2) {
+                Group {
+                    if let step {
+                        Slider(value: $value, in: range, step: step,
+                               onEditingChanged: SliderCommitCoordinator.editingChanged)
+                    } else {
+                        Slider(value: $value, in: range,
+                               onEditingChanged: SliderCommitCoordinator.editingChanged)
+                    }
+                }
+                .controlSize(.small)
+                HStack {
+                    Text(verbatim: minLabel)
+                    Spacer()
+                    Text(verbatim: maxLabel)
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+            }
+            .padding(.top, 14)
+            Text(verbatim: valueText)
+                .font(.system(size: DS.fMediumBody))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 56, alignment: .trailing)
+        }
+        .padding(.horizontal, DS.s4)
+        .padding(.vertical, 6)
+        .frame(minHeight: 52)
+    }
+}
+
+/// Explanatory text under a SettingsGroup, outside the box (System
+/// Settings puts footnotes below the group, not as a row inside it).
+struct GroupFootnote: View {
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
+    var body: some View {
+        Text(text)
+            .font(.system(size: DS.fCaption))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, DS.s4)
+    }
+}

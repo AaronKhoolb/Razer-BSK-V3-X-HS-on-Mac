@@ -56,12 +56,13 @@ struct LightingPane: View {
             PillPicker(selection: Binding(
                 get: { mode },
                 set: { setMode($0) }
-            ), options: LightingEffect.Mode.allCases.map { ($0, LocalizedStringKey($0.label)) })
+            ), options: LightingEffect.Mode.allCases.map { ($0, LocalizedStringKey($0.label)) },
+               fill: true)
 
             Text(LocalizedStringKey(subtitle(for: mode)))
-                .font(.system(size: 11))
+                .font(.system(size: DS.fCaption))
                 .foregroundStyle(.secondary)
-                .padding(.top, 4)
+                .padding(.top, 2)
 
             // Contextual controls per effect.
             switch draft.lighting.effect {
@@ -82,47 +83,32 @@ struct LightingPane: View {
             }
         }
 
-        Card(title: "Brightness") {
-            HStack(spacing: 14) {
-                Text("\(draft.lighting.brightness)%")
-                    .font(.system(size: 15, weight: .medium))
-                    .monospacedDigit()
-                    .frame(width: 52, alignment: .leading)
-                Slider(value: Binding(
-                    get: { Double(draft.lighting.brightness) },
-                    set: { draft.lighting.brightness = Int($0.rounded()) }
-                ), in: 0...100,
-                       onEditingChanged: SliderCommitCoordinator.editingChanged)
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsGroup("Brightness") {
+                SliderRow(title: "Brightness",
+                          valueText: "\(draft.lighting.brightness)%",
+                          value: Binding(get: { Double(draft.lighting.brightness) },
+                                         set: { draft.lighting.brightness = Int($0.rounded()) }),
+                          range: 0...100,
+                          minLabel: "0%", maxLabel: "100%")
             }
-            Text("Applies to the scroll wheel LED (the only light on this mouse).")
-                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
+            GroupFootnote("Applies to the scroll wheel LED (the only light on this mouse).")
         }
 
         // Synapse's "SWITCH OFF LIGHTING". Host-side, as in Synapse.
-        Card(title: "Switch off lighting") {
-            Toggle(isOn: $draft.lighting.offWhenDisplayOff) {
-                Text("When display is turned off").font(.system(size: 13, weight: .medium))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.rowSwitch)
-            Toggle(isOn: $draft.lighting.offWhenIdle) {
-                Text("When idle for (minutes)").font(.system(size: 13, weight: .medium))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.rowSwitch)
-            HStack(spacing: 14) {
-                Text("\(draft.lighting.idleOffMinutes) min")
-                    .font(.system(size: 14, weight: .semibold))
-                    .monospacedDigit()
-                    .frame(width: 68, alignment: .leading)
-                Slider(value: Binding(
-                    get: { Double(draft.lighting.idleOffMinutes) },
-                    set: { draft.lighting.idleOffMinutes = Int($0.rounded()) }
-                ), in: 1...15,
-                       onEditingChanged: SliderCommitCoordinator.editingChanged)
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsGroup("Switch off lighting") {
+                SettingRow("When display is turned off", isOn: $draft.lighting.offWhenDisplayOff)
+                SettingRow("When idle", isOn: $draft.lighting.offWhenIdle)
+                SliderRow(title: "Idle time",
+                          valueText: "\(draft.lighting.idleOffMinutes) min",
+                          value: Binding(get: { Double(draft.lighting.idleOffMinutes) },
+                                         set: { draft.lighting.idleOffMinutes = Int($0.rounded()) }),
+                          range: 1...15, step: 1,
+                          minLabel: "1 min", maxLabel: "15 min")
+                    .disabled(!draft.lighting.offWhenIdle)
             }
-            .disabled(!draft.lighting.offWhenIdle)
-            .opacity(draft.lighting.offWhenIdle ? 1 : 0.45)
-            Text("Turns the LED off and back on when you return. Needs the app running and the HyperSpeed dongle, as in Synapse.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
+            GroupFootnote("Turns the LED off and back on when you return. Needs the app running and the HyperSpeed dongle, as in Synapse.")
         }
     }
 
