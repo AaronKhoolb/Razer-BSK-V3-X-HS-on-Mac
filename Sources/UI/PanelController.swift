@@ -90,6 +90,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         clampOnScreen()
         Log.info("panel show: final frame after setFrame=\(w.frame)")
         bringToFront(w)
+        Self.applyDockPreference()
         Log.info("panel show: frame after makeKeyAndOrderFront=\(w.frame)")
         installOutsideClickMonitor()
         // Clear the programmatic-move gate after the runloop has drained
@@ -153,20 +154,32 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// Cmd-W / "Close Window".
     func close() { hide() }
 
-    /// Dock icon on or off. With it on, the icon stays while the app runs, so
-    /// the panel can be reopened from the Dock or Cmd-Tab after it closes.
+    /// Dock icon per the "Show in Dock" setting:
+    /// - never: menu bar only;
+    /// - while the panel is open: the icon appears with the panel and goes
+    ///   away when it closes;
+    /// - always: the icon stays while the app runs, so the panel can be
+    ///   reopened from the Dock or Cmd-Tab.
     static func applyDockPreference() {
-        NSApp.setActivationPolicy(MenuBarPreference.showsInDock ? .regular : .accessory)
-        // Changing the policy can drop activation; keep an open panel in front.
-        if NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeKey }) {
-            NSApp.activate(ignoringOtherApps: true)
+        let panelOpen = NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeKey })
+        let regular: Bool
+        switch MenuBarPreference.dockMode {
+        case .never: regular = false
+        case .whilePanelOpen: regular = panelOpen
+        case .always: regular = true
         }
+        let policy: NSApplication.ActivationPolicy = regular ? .regular : .accessory
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        // Changing the policy can drop activation; keep an open panel in front.
+        if panelOpen { NSApp.activate(ignoringOtherApps: true) }
     }
 
     private func hide() {
         window?.orderOut(nil)
         removeOutsideClickMonitor()
         controller.setPanelVisible(false)
+        Self.applyDockPreference()
     }
 
     private func clampOnScreen() {

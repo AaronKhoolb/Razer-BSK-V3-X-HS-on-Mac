@@ -396,7 +396,15 @@ struct AppPane: View {
     @AppStorage(Log.debugPrefKey) private var debugLoggingEnabled = false
     @AppStorage(MenuBarPreference.visibleKey) private var menuBarVisible = true
     @AppStorage(MenuBarPreference.batteryKey) private var menuBarBatteryPercentage = true
-    @AppStorage(MenuBarPreference.dockKey) private var showInDock = false
+    @State private var dockMode = MenuBarPreference.dockMode
+
+    private var dockModeDetail: String {
+        switch dockMode {
+        case .never: "Menu bar only."
+        case .whilePanelOpen: "The Dock icon appears while the panel is open and goes away when it closes."
+        case .always: "The Dock icon stays while the app runs in the background. Open the panel from the Dock or Cmd-Tab."
+        }
+    }
 
     var body: some View {
         Card(title: "Menu bar and Dock") {
@@ -405,10 +413,26 @@ struct AppPane: View {
                           isOn: $menuBarVisible)
             SettingToggle("Show battery percentage", isOn: $menuBarBatteryPercentage)
                 .disabled(!menuBarVisible)
-            SettingToggle("Show in Dock",
-                          detail: "Open the panel from the Dock or Cmd-Tab.",
-                          isOn: $showInDock)
-                .onChange(of: showInDock) { PanelController.applyDockPreference() }
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show in Dock").font(.system(size: 13, weight: .medium))
+                    Text(LocalizedStringKey(dockModeDetail))
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Picker("", selection: $dockMode) {
+                    ForEach(MenuBarPreference.DockMode.allCases) { m in
+                        Text(LocalizedStringKey(m.label)).tag(m)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .onChange(of: dockMode) {
+                    UserDefaults.standard.set(dockMode.rawValue, forKey: MenuBarPreference.dockModeKey)
+                    PanelController.applyDockPreference()
+                }
+            }
         }
         Card(title: "General") {
             SettingToggle("Launch at login", isOn: Binding(

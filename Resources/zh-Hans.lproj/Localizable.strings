@@ -515,4 +515,9 @@
 "Other…" = "其他…";
 "Pick an app from anywhere on disk" = "从磁盘上任意位置选择 App";
 "Show in Dock" = "在 Dock 中显示";
-"Open the panel from the Dock or Cmd-Tab." = "可以从 Dock 或 Cmd-Tab 打开面板。";
+"Never" = "不显示";
+"While the panel is open" = "面板打开时";
+"Always" = "始终";
+"Menu bar only." = "只显示在菜单栏。";
+"The Dock icon appears while the panel is open and goes away when it closes." = "面板打开时显示 Dock 图标，关闭面板后图标消失。";
+"The Dock icon stays while the app runs in the background. Open the panel from the Dock or Cmd-Tab." = "App 在后台运行时 Dock 图标一直显示，可以从 Dock 或 Cmd-Tab 打开面板。";
