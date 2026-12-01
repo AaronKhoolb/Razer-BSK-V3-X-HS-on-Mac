@@ -54,6 +54,16 @@ final class GATTBattery: NSObject {
     /// pending attempt at a time. Also cancelled on successful `didConnect`.
     fileprivate var reconnectTask: Task<Void, Never>? = nil
 
+    /// When the current BLE connection came up, and whether a battery
+    /// reading has been delivered on it yet. The mouse's first 2A19 value
+    /// after connecting is always a placeholder 100; the real level follows
+    /// 0.7–2 s later (seen in every connect in the logs). Showing the
+    /// placeholder made the menu bar read 100% → 86% on every connect.
+    fileprivate var connectedAt: Date? = nil
+    fileprivate var deliveredSinceConnect = false
+    fileprivate var heldPlaceholder: Task<Void, Never>? = nil
+    private static let placeholderWindow: TimeInterval = 3
+
     override init() {
         super.init()
         // queue: nil → delegate callbacks arrive on main. We still stamp
@@ -245,6 +255,10 @@ extension GATTBattery: CBCentralManagerDelegate {
             guard let self else { return }
             Log.info(.gatt, "didConnect: \(name)")
             self.reconnectAttempts = 0
+            self.connectedAt = Date()
+            self.deliveredSinceConnect = false
+            self.heldPlaceholder?.cancel()
+            self.heldPlaceholder = nil
             // A pending reconnect Task from an earlier disconnect is now
             // moot — the peripheral is connected. Cancel it so its
             // scheduled `manager.connect(...)` doesn't fire on top of a
@@ -353,7 +367,7 @@ extension GATTBattery: CBPeripheralDelegate {
                 // the raw one is trace-level noise otherwise.
                 Log.debug(.gatt, "didUpdateValueFor \(uuid.uuidString): raw=\(pct)")
                 guard pct >= 0, pct <= 100 else { return }
-                self.onBattery?(pct)
+                self.deliverBattery(pct)
             } else if uuid == self.firmwareRevision {
                 if let s = String(data: data, encoding: .utf8) {
                     Log.info(.gatt, "firmware revision: \"\(s)\"")
@@ -366,5 +380,29 @@ extension GATTBattery: CBPeripheralDelegate {
                 }
             }
         }
+    }
+}
+
+extension GATTBattery {
+    /// Forwards a battery reading, holding back the placeholder 100 the
+    /// mouse sends right after connecting. If no other value arrives
+    /// within `placeholderWindow`, the 100 is taken as real (fresh battery).
+    fileprivate func deliverBattery(_ pct: Int) {
+        let fresh = connectedAt.map { Date().timeIntervalSince($0) < Self.placeholderWindow } ?? false
+        if pct == 100, fresh, !deliveredSinceConnect {
+            Log.debug(.gatt, "battery: holding post-connect 100% until a second reading")
+            heldPlaceholder?.cancel()
+            heldPlaceholder = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(Self.placeholderWindow * 1_000_000_000))
+                guard let self, !Task.isCancelled, !self.deliveredSinceConnect else { return }
+                self.deliveredSinceConnect = true
+                self.onBattery?(100)
+            }
+            return
+        }
+        heldPlaceholder?.cancel()
+        heldPlaceholder = nil
+        deliveredSinceConnect = true
+        onBattery?(pct)
     }
 }

@@ -396,6 +396,7 @@ struct AppPane: View {
     @AppStorage(Log.debugPrefKey) private var debugLoggingEnabled = false
     @AppStorage(MenuBarPreference.visibleKey) private var menuBarVisible = true
     @AppStorage(MenuBarPreference.batteryKey) private var menuBarBatteryPercentage = true
+    @AppStorage(MenuBarPreference.quickControlsKey) private var menuBarQuickControls = false
     @State private var dockMode = MenuBarPreference.dockMode
 
     private var dockModeDetail: String {
@@ -412,6 +413,10 @@ struct AppPane: View {
                           detail: "When hidden, open BSK V3 X HS again from Finder or Spotlight to access this panel.",
                           isOn: $menuBarVisible)
             SettingToggle("Show battery percentage", isOn: $menuBarBatteryPercentage)
+                .disabled(!menuBarVisible)
+            SettingToggle("Quick controls in the menu bar",
+                          detail: "Adds sensitivity and report rate pickers to the menu bar window. Needs the dongle.",
+                          isOn: $menuBarQuickControls)
                 .disabled(!menuBarVisible)
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -473,6 +478,7 @@ struct AppPane: View {
                 .fixedSize()
             }
         }
+        DevicePane()
         UpdatesCard()
         Card(title: "Troubleshooting") {
             SettingToggle("Debug logging",

@@ -2,22 +2,26 @@ import AppKit
 import Combine
 
 /// Owns the NSStatusItem — subscribes to Status changes and re-renders.
-/// Delegates high-level intents (open panel, refresh) to callers so it stays
-/// UI-only.
 ///
-/// Interaction model: any click on the tray (left or right) opens the context
-/// menu. The panel is reachable via the menu's "Open panel" item — never as
-/// the direct click action. Matches Tailscale / Slack / most modern macOS
-/// menu-bar apps.
+/// Interaction model (matches Apple's Weather menu extra):
+///   • Left click opens `TrayPopover` in a borderless window under the
+///     item. On macOS 27 this goes through `expandedInterfaceDelegate`, so
+///     the item gets the system's pressed highlight and joins menu-bar
+///     keyboard navigation. On older systems a plain button action does
+///     the same job.
+///   • Right click (or ctrl-click) opens a short native menu.
 @MainActor
 final class TrayController: NSObject {
     private let status: Status
     private let statusItem: NSStatusItem
     private let menu = NSMenu()
     private var cancellables = Set<AnyCancellable>()
+    private var popover: TrayPopoverWindow?
+    private var outsideMonitor: Any?
 
     struct Actions {
         let openPanel: (NSStatusBarButton?) -> Void
+        let applyQuick: (AppSettings) -> Void
     }
     private let actions: Actions
 
@@ -29,19 +33,20 @@ final class TrayController: NSObject {
 
         if let btn = statusItem.button {
             btn.imagePosition = .imageLeading
+            btn.target = self
+            btn.action = #selector(buttonClicked(_:))
+            btn.sendAction(on: [.leftMouseDown, .rightMouseDown])
         }
-        // Attaching the menu makes both left- and right-click open it —
-        // AppKit handles the click routing for us, no target/action needed
-        // on the button. The delegate rebuilds the menu right before each
-        // opening so profile list / battery / idle state are always fresh.
+        if #available(macOS 27.0, *) {
+            statusItem.expandedInterfaceDelegate = self
+        }
         menu.delegate = self
-        statusItem.menu = menu
 
         subscribeToStatus()
         render()
     }
 
-    // MARK: - Rendering (icon + battery pill in the menu bar itself)
+    // MARK: - Rendering (icon + battery in the menu bar itself)
 
     private func subscribeToStatus() {
         Publishers.MergeMany(
@@ -64,6 +69,9 @@ final class TrayController: NSObject {
         btn.image = TrayIcon.image(for: iconState())
         btn.attributedTitle = title()
         btn.toolTip = tooltip()
+        // Idle / offline: fade the whole item like system extras do for
+        // unavailable state, instead of mixing a grey number with a black icon.
+        btn.alphaValue = iconState() == .awake ? 1 : 0.45
     }
 
     private func iconState() -> TrayIconState {
@@ -73,15 +81,16 @@ final class TrayController: NSObject {
         }
     }
 
+    /// Same font Weather uses for its temperature: the menu bar's own font
+    /// (13 pt), label colour, no kerning tweaks. A leading space gives the
+    /// 4 pt gap between symbol and number.
     private func title() -> NSAttributedString {
         guard MenuBarPreference.showsBatteryPercentage,
               status.connection != .none, let pct = status.battery else {
             return NSAttributedString(string: "")
         }
         return NSAttributedString(string: " \(pct)%", attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .regular),
-            .foregroundColor: status.awake ? NSColor.labelColor : NSColor.secondaryLabelColor,
-            .kern: -0.2,
+            .font: NSFont.menuBarFont(ofSize: 0),
         ])
     }
 
@@ -105,6 +114,77 @@ final class TrayController: NSObject {
         }
     }
 
+    // MARK: - Clicks
+
+    @objc private func buttonClicked(_ sender: NSStatusBarButton) {
+        let ev = NSApp.currentEvent
+        let wantsMenu = ev?.type == .rightMouseDown
+            || (ev?.modifierFlags.contains(.control) ?? false)
+        if wantsMenu {
+            closePopover()
+            popUpMenu()
+            return
+        }
+        // macOS 27 routes left clicks through expandedInterfaceDelegate and
+        // never calls this for them; this path is the pre-27 fallback.
+        if popover?.isVisible == true { closePopover() } else { showPopover() }
+    }
+
+    /// Native menu under the item, for right / ctrl click.
+    fileprivate func popUpMenu() {
+        guard let btn = statusItem.button else { return }
+        rebuildMenu()
+        menu.popUp(positioning: nil,
+                   at: NSPoint(x: 0, y: btn.bounds.maxY + 5),
+                   in: btn)
+    }
+
+    // MARK: - Popover
+
+    fileprivate func showPopover() {
+        guard let btn = statusItem.button, let btnWindow = btn.window else { return }
+        if popover == nil {
+            popover = TrayPopoverWindow(
+                root: TrayPopover(
+                    openPanel: { [weak self] in
+                        guard let self else { return }
+                        self.closePopover()
+                        self.actions.openPanel(self.statusItem.button)
+                    },
+                    applyQuick: actions.applyQuick
+                ).environmentObject(status))
+        }
+        guard let pop = popover else { return }
+        let anchor = btnWindow.convertToScreen(btn.convert(btn.bounds, to: nil))
+        pop.present(below: anchor)
+        if #unavailable(macOS 27.0) { btn.highlight(true) }
+        installOutsideMonitor()
+    }
+
+    fileprivate func closePopover(animated: Bool = true) {
+        removeOutsideMonitor()
+        popover?.dismiss(animated: animated)
+        if #available(macOS 27.0, *) {
+            statusItem.expandedInterfaceSession?.cancel()
+        } else {
+            statusItem.button?.highlight(false)
+        }
+    }
+
+    private func installOutsideMonitor() {
+        removeOutsideMonitor()
+        outsideMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.closePopover() }
+        }
+    }
+
+    private func removeOutsideMonitor() {
+        if let m = outsideMonitor { NSEvent.removeMonitor(m) }
+        outsideMonitor = nil
+    }
+
     // MARK: - Menu
 
     /// Rebuild from scratch each open — the menu is small and state changes
@@ -114,61 +194,9 @@ final class TrayController: NSObject {
     private func rebuildMenu() {
         menu.removeAllItems()
 
-        // Header — Tailscale-style two-line status row rendered by our own
-        // NSView (see HeaderMenuRowView). Custom view so isEnabled=false's
-        // AppKit dimming doesn't fade the device name to grey; the text
-        // lands in its declared labelColor/secondaryLabelColor.
-        let header = NSMenuItem()
-        header.view = HeaderMenuRowView(nameText: "BSK V3 X HS",
-                                        subText: headerSubline())
-        header.isEnabled = false
-        menu.addItem(header)
-        menu.addItem(.separator())
-
-        // Profile row — Tailscale-style rich item rendered by our own
-        // NSView subclass (see ProfileMenuRowView) so the avatar can be
-        // sized as an actual avatar rather than clamped to NSMenuItem's
-        // implicit ~row-height cap. The custom view handles its hover
-        // highlight and forwards clicks to the attached submenu.
-        let store = SettingsStore.shared
-        if !store.file.profiles.isEmpty {
-            let activeName = store.file.profiles.first(where: { $0.id == store.file.activeID })?.name
-                ?? store.file.profiles.first?.name
-                ?? String(localized: "Profile")
-
-            let profileItem = NSMenuItem()
-            profileItem.view = ProfileMenuRowView(
-                labelText: String(localized: "Profile"),
-                nameText: activeName
-            )
-
-            let sub = NSMenu()
-            for p in store.file.profiles {
-                let item = NSMenuItem(title: p.name,
-                                      action: #selector(fireSwitchProfile(_:)),
-                                      keyEquivalent: "")
-                item.target = self
-                item.representedObject = p.id.uuidString
-                if p.id == store.file.activeID { item.state = .on }
-                sub.addItem(item)
-            }
-            sub.addItem(.separator())
-            let auto = NSMenuItem(title: String(localized: "Switch automatically"),
-                                  action: #selector(fireToggleAutoSwitch), keyEquivalent: "")
-            auto.target = self
-            auto.state = store.file.autoSwitch ? .on : .off
-            sub.addItem(auto)
-            profileItem.submenu = sub
-            menu.addItem(profileItem)
-        }
-
-        // Open Panel — the only way to reach the control-center window now
-        // that left-click no longer opens it directly.
-        let open = NSMenuItem(title: String(localized: "Open Panel"),
-                              action: #selector(fireOpen),
-                              keyEquivalent: "")
+        let open = NSMenuItem(title: String(localized: "BSK V3 X HS Settings…"),
+                              action: #selector(fireOpen), keyEquivalent: "")
         open.target = self
-        open.image = openPanelIcon()
         menu.addItem(open)
 
         if let r = Updater.shared.available {
@@ -179,7 +207,10 @@ final class TrayController: NSObject {
         }
 
         menu.addItem(.separator())
-
+        let about = NSMenuItem(title: String(localized: "About BSK V3 X HS"),
+                               action: #selector(fireAbout), keyEquivalent: "")
+        about.target = self
+        menu.addItem(about)
         let quit = NSMenuItem(title: String(localized: "Quit"),
                               action: #selector(NSApplication.terminate(_:)),
                               keyEquivalent: "q")
@@ -187,53 +218,17 @@ final class TrayController: NSObject {
         menu.addItem(quit)
     }
 
-    /// The second line of the header. Reflects current transport, awake/idle
-    /// state, and last-known battery — mirrors the tooltip but formatted for
-    /// the taller menu row.
-    private func headerSubline() -> String {
-        switch status.connection {
-        case .none:
-            return String(localized: "Disconnected")
-        case .bluetooth, .dongle:
-            let transport = status.connection == .dongle
-                ? String(localized: "Dongle")
-                : String(localized: "Bluetooth")
-            var parts = [transport]
-            if !status.awake { parts.append(String(localized: "Idle")) }
-            if let pct = status.battery { parts.append("\(pct)%") }
-            return parts.joined(separator: " · ")
-        }
-    }
-
-    /// SF Symbol for the "Open Panel" row. Uses `macwindow` — a Mac window
-    /// outline — because the action literally opens a window; the earlier
-    /// `slider.horizontal.3` glyph read as a settings-preset thing rather
-    /// than a "open the app UI" affordance. Sized to fit a normal single-
-    /// line menu item so it stays visually subordinate to the Profile row.
-    private func openPanelIcon() -> NSImage? {
-        let base = NSImage(systemSymbolName: "macwindow",
-                           accessibilityDescription: nil)
-        let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        let scaled = base?.withSymbolConfiguration(cfg)
-        scaled?.isTemplate = true
-        return scaled
-    }
-
     // MARK: - Menu actions
 
     @objc private func fireOpen() { actions.openPanel(statusItem.button) }
 
+    @objc private func fireAbout() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
     @objc private func fireInstallUpdate() { Task { await Updater.shared.install() } }
 
-    @objc private func fireToggleAutoSwitch() {
-        SettingsStore.shared.setAutoSwitch(!SettingsStore.shared.file.autoSwitch)
-    }
-
-    @objc private func fireSwitchProfile(_ sender: NSMenuItem) {
-        guard let s = sender.representedObject as? String,
-              let id = UUID(uuidString: s) else { return }
-        SettingsStore.shared.setActive(id)
-    }
 }
 
 extension TrayController: NSMenuDelegate {
@@ -243,6 +238,32 @@ extension TrayController: NSMenuDelegate {
     nonisolated func menuNeedsUpdate(_ menu: NSMenu) {
         MainActor.assumeIsolated {
             self.rebuildMenu()
+        }
+    }
+}
+
+@available(macOS 27.0, *)
+extension TrayController: NSStatusItemExpandedInterfaceDelegate {
+    nonisolated func statusItem(_ statusItem: NSStatusItem,
+                                didBegin session: NSStatusItemExpandedInterfaceSession) {
+        MainActor.assumeIsolated {
+            // A right / ctrl click also begins a session; the button action
+            // shows the native menu for those, so end the session here.
+            let ev = NSApp.currentEvent
+            if ev?.type == .rightMouseDown || ev?.type == .rightMouseUp
+                || (ev?.modifierFlags.contains(.control) ?? false) {
+                session.cancel()
+                self.popUpMenu()
+                return
+            }
+            self.showPopover()
+        }
+    }
+
+    nonisolated func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
+        MainActor.assumeIsolated {
+            self.removeOutsideMonitor()
+            self.popover?.dismiss(animated: animated)
         }
     }
 }

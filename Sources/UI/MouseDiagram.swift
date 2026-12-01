@@ -120,7 +120,7 @@ struct MouseDiagram: View {
                             p.move(to: hotspot)
                             p.addLine(to: calloutCenter)
                         }
-                        .stroke(Color(nsColor: .separatorColor).opacity(0.7),
+                        .stroke(Color.primary.opacity(0.16),
                                 style: StrokeStyle(lineWidth: 1, lineCap: .round))
 
                         // Hotspot: draggable independently.
@@ -259,24 +259,31 @@ private struct Callout: View {
                 }
                 mappingView
             }
-            .padding(.horizontal, 12).padding(.vertical, 7)
+            .padding(.horizontal, 11).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: onLeft ? .trailing : .leading)
-            .liquidGlass(cornerRadius: 8,
-                         tint: editing ? Color.accentColor.opacity(0.10) : nil)
+            .background {
+                // Fixed buttons are plain text; remappable ones get a white
+                // card with a hairline, like the prototype's option A.
+                if remappable || editing {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor))
+                        .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
+                }
+            }
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .stroke(strokeColor,
                             style: StrokeStyle(lineWidth: editing ? 1 : 0.5,
                                                dash: editing ? [3, 2] : []))
             )
-            .shadow(color: .black.opacity(0.05), radius: 2, y: 1)
+            .opacity(remappable || editing ? 1 : 0.55)
         }
         .buttonStyle(.plain)
         .disabled(!remappable && !editing)
-        .scaleEffect(hovering && (remappable || editing) ? 1.03 : 1.0)
-        .shadow(color: .black.opacity(hovering && (remappable || editing) ? 0.10 : 0.05),
-                radius: hovering ? 4 : 2, y: 1)
-        .animation(.easeInOut(duration: 0.12), value: hovering)
+        .offset(y: hovering && (remappable || editing) ? -1 : 0)
+        .shadow(color: .black.opacity(hovering && (remappable || editing) ? 0.08 : 0),
+                radius: 6, y: 2)
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: hovering)
         .help(editing
               ? "Drag to move this label — click Done to finish"
               : (remappable ? "Click to remap" : "Handled by mouse firmware / OS"))
@@ -300,9 +307,7 @@ private struct Callout: View {
 
     private var strokeColor: Color {
         if editing { return Color.accentColor.opacity(0.6) }
-        return remappable
-            ? Color.accentColor.opacity(0.45)
-            : Color(nsColor: .separatorColor).opacity(0.6)
+        return remappable ? Color.primary.opacity(0.12) : .clear
     }
 
     /// Render the mapping as SF-Symbol key badges when it's a keyboard

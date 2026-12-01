@@ -527,3 +527,9 @@
 "Switch automatically" = "自动切换";
 "The app in front picks the profile." = "根据前台的 App 切换配置文件。";
 "Off: the profile only changes when you pick one." = "已关闭：只有你手动选择时才会切换配置文件。";
+
+/* ─── 2026-12 redesign: menu bar window ───────────────────────── */
+"BSK V3 X HS Settings…" = "BSK V3 X HS 设置…";
+"Quick controls in the menu bar" = "菜单栏快捷控制";
+"Adds sensitivity and report rate pickers to the menu bar window. Needs the dongle." = "在菜单栏窗口里显示灵敏度和轮询率切换，需要接收器。";
+"App, device, and updates" = "App、设备与更新";

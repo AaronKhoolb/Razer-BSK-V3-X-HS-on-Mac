@@ -274,8 +274,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         // material) can refract the desktop / apps behind, instead of
         // compositing over the default opaque window background. macOS 26
         // Liquid Glass looks flat without this.
-        w.isOpaque = false
-        w.backgroundColor = .clear
+        // Opaque white window (redesign 2026-12): only the floating
+        // sidebar is glass, and it refracts the window content beneath it.
+        w.isOpaque = true
+        w.backgroundColor = .textBackgroundColor
         // Hide all traffic-light buttons — user request. Keep .closable
         // in the styleMask (so Tahoe still renders the floating-sidebar
         // container treatment) but make the buttons themselves invisible.

@@ -6,6 +6,8 @@ enum MenuBarPreference {
     /// Old on/off Dock setting (0.5.1–0.5.3). Read once to migrate.
     static let legacyDockKey = "bskv3xhs.showInDockWhilePanelOpen"
     static let dockModeKey = "bskv3xhs.dockMode"
+    /// Shows DPI stage and poll rate pickers in the menu bar popover. Off by default.
+    static let quickControlsKey = "bskv3xhs.menuBarQuickControls"
 
     static var isVisible: Bool {
         UserDefaults.standard.object(forKey: visibleKey) as? Bool ?? true

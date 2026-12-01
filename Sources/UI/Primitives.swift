@@ -55,19 +55,12 @@ struct Card<Content: View>: View {
                     .foregroundStyle(.secondary).padding(.leading, 2)
             }
             VStack(alignment: .leading, spacing: DS.s3 - 2) { content() }
-                .padding(DS.s4 + 2)
+                .padding(DS.s4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // Cards use `.regularMaterial` — Tahoe promotes it to a
-                // subtle Liquid Glass tile automatically, and unlike a
-                // second `.glassEffect()` layered inside the window's
-                // glass it doesn't render as an opaque milky rectangle
-                // (nested glass without a `GlassEffectContainer` can't
-                // refract the parent glass and falls back to solid frost).
-                .background(.regularMaterial,
-                            in: RoundedRectangle(cornerRadius: DS.rLarge))
-                .overlay(RoundedRectangle(cornerRadius: DS.rLarge)
-                    .stroke(DS.border, lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.05), radius: 0.5, x: 0, y: 0.5)
+                // Grouped box on the white window, System Settings style:
+                // a faint grey fill, no border, no shadow.
+                .background(DS.cardFill,
+                            in: RoundedRectangle(cornerRadius: DS.rLarge, style: .continuous))
         }
     }
 }
@@ -154,7 +147,8 @@ private struct SelectableCardStyle: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
         content
-            .background(shape.fill(.thinMaterial))
+            .background(shape.fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(shape.stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
             .background(shape.fill(selected
                                    ? Color.accentColor.opacity(accentWashOpacity)
                                    : Color.clear))

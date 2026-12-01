@@ -23,11 +23,40 @@ enum DS {
     static let fSubtitle: CGFloat   = 15
 
     // Palette (all through NSColor semantic names so light/dark modes track).
-    static let cardFill: Color           = Color(nsColor: .textBackgroundColor)
+    static let cardFill: Color           = Color.primary.opacity(0.035)
     static let mutedFill: Color          = Color(nsColor: .quaternarySystemFill)
     static let border: Color             = Color(nsColor: .separatorColor).opacity(0.4)
     static let accentFillSubtle: Color   = Color.accentColor.opacity(0.10)
     static let accentBorderSubtle: Color = Color.accentColor.opacity(0.4)
+}
+
+// ─── Panel surfaces ──────────────────────────────────────────────────
+
+extension View {
+    /// Floating Liquid Glass sidebar. Regular glass on macOS 26+, sidebar
+    /// material before that. A hairline edge keeps it defined on white.
+    @ViewBuilder
+    func sidebarGlass(cornerRadius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(.regularMaterial, in: shape)
+                .overlay(shape.stroke(DS.border, lineWidth: 0.5))
+        }
+    }
+}
+
+extension AnyTransition {
+    /// Detail pane change: fade in while rising 6 pt, plain fade out.
+    /// Becomes a plain fade with Reduce Motion (SwiftUI handles that for
+    /// `.move`-free transitions; offset is small enough to keep).
+    static var paneSwap: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: 6)),
+            removal: .opacity
+        )
+    }
 }
 
 // ─── Liquid Glass adapters ───────────────────────────────────────────

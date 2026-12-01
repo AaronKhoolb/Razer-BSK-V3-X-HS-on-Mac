@@ -4,7 +4,7 @@ import AppKit
 // ─── Sidebar sections ─────────────────────────────────────────────────
 
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case sensitivity, reporting, scroll, buttons, lighting, power, profile, device, app
+    case sensitivity, reporting, scroll, buttons, lighting, power, profile, app
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -15,8 +15,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .lighting:    return "Lighting"
         case .power:       return "Power"
         case .profile:     return "Profiles"
-        case .device:      return "Device"
-        case .app:         return "App"
+        case .app:         return "General"
         }
     }
     var symbol: String {
@@ -28,7 +27,6 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .lighting:    return "lightbulb"
         case .power:       return "battery.100"
         case .profile:     return "person.crop.circle.badge.checkmark"
-        case .device:      return "info.circle"
         case .app:         return "gearshape"
         }
     }
@@ -44,8 +42,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .lighting:    return "Scroll wheel LED"
         case .power:       return "Battery and idle sleep"
         case .profile:     return "Auto-switch by focused app"
-        case .device:      return "Hardware details"
-        case .app:         return "Menu bar, updates, and troubleshooting"
+        case .app:         return "App, device, and updates"
         }
     }
 
@@ -58,7 +55,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         // Power reads battery from macOS's IORegistry over BT, so the
         // pane is partially usable — the idle-sleep card locks itself
         // internally when we're not on the dongle.
-        case .power, .scroll, .buttons, .profile, .device, .app: return false
+        case .power, .scroll, .buttons, .profile, .app: return false
         }
     }
 }
@@ -101,29 +98,18 @@ struct MainView: View {
         // gives us a hard predictable top alignment: both columns
         // start at y=0 of the window.
         HStack(spacing: 0) {
-            // Floating-capsule sidebar — Tahoe Finder style. The sidebar
-            // is inset from the window edges with rounded corners and
-            // its own translucent material, so it reads as a distinct
-            // pane hovering over the window's Liquid Glass instead of
-            // fusing with the detail column. `.regularMaterial` auto-
-            // upgrades to Liquid Glass on macOS 26; pre-26 users get the
-            // same translucent look System Settings has always used.
+            // Floating sidebar inset from the window edges, on Liquid Glass.
+            // The window itself is opaque white, so the glass refracts the
+            // white content behind it and reads as a raised pane.
             Sidebar(selection: $selection)
                 .frame(width: 210)
                 .frame(maxHeight: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(.regularMaterial)
-                        .overlay(RoundedRectangle(cornerRadius: 14)
-                            .stroke(DS.border, lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
-                )
-                .padding(.leading, 10)
-                .padding(.vertical, 10)
+                .sidebarGlass(cornerRadius: 16)
+                .padding(.leading, 8)
+                .padding(.vertical, 8)
                 .padding(.trailing, 4)
             VStack(spacing: 0) {
                 DetailHero(section: selection)
-                Divider().opacity(0.3)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         InputMonitoringGate()
@@ -140,7 +126,6 @@ struct MainView: View {
                         case .scroll:      ScrollPane(draft: $draft)
                         case .power:       PowerPane(draft: $draft)
                         case .profile:     ProfilePane()
-                        case .device:      DevicePane()
                         case .app:         AppPane()
                         case .buttons:     ButtonsPane(draft: $draft)
                         case .lighting:    LightingPane(draft: $draft)
@@ -148,33 +133,32 @@ struct MainView: View {
                         }
                     }
                     .padding(.horizontal, 24)
-                    .padding(.top, 18)
+                    .padding(.top, 4)
                     .padding(.bottom, 24)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(selection)
+                    .transition(.paneSwap)
                 }
                 .scrollContentBackground(.hidden)
             }
-            .animation(.easeInOut(duration: 0.15), value: footer.showsAny)
+            .animation(.easeOut(duration: 0.25), value: selection)
         }
         // Floating status toast — overlays the top-right corner so it
         // doesn't push detail content up and cause a scroll bar to appear
         // like the old bottom footer did.
-        .overlay(alignment: .topTrailing) {
+        // Save feedback: a small capsule that rises from the bottom of the
+        // detail column and fades out by itself (errors stay until dismissed).
+        .overlay(alignment: .bottom) {
             if footer.showsAny {
                 StatusBar(footer: $footer)
-                    .padding(.top, 12)
-                    .padding(.trailing, 16)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .padding(.bottom, 16)
+                    .padding(.leading, 222)
+                    .transition(.move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.95, anchor: .bottom)))
             }
         }
-        // Single translucent surface for the whole window. Using
-        // `.regularMaterial` rather than `.glassEffect()` here: nested
-        // glassEffect layers (window → sidebar → card) can't share a
-        // GlassEffectContainer, so on macOS 26 the inner ones render
-        // as opaque milky rectangles instead of refracting the layer
-        // beneath. Material stacks cleanly, and macOS 26 auto-lifts
-        // it to Liquid Glass characteristics anyway.
-        .background(.regularMaterial)
+        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: footer.showsAny)
+        // Opaque white window. Dark mode follows the system window colour.
+        .background(Color(nsColor: .textBackgroundColor))
         .frame(minWidth: 900, idealWidth: 900, minHeight: 580, idealHeight: 580)
         // Extend content behind the titlebar strip so the visible top of
         // the panel is the sidebar / detail content itself, not an empty
@@ -256,7 +240,6 @@ struct MainView: View {
             guard let controller else { return }
             try? await Task.sleep(nanoseconds: 150_000_000)
             if Task.isCancelled { return }
-            await MainActor.run { footer = .working(String(localized: "Applying…")) }
             do {
                 try await controller.apply(next)
                 await MainActor.run {
@@ -284,7 +267,7 @@ struct MainView: View {
               let s = selection, s.requiresDongle else { return }
         // Prefer Scroll (input-side feature that just landed on this pane)
         // as the first stop; falls back to whatever the enum says.
-        selection = AppSection.allCases.first { !$0.requiresDongle } ?? .device
+        selection = AppSection.allCases.first { !$0.requiresDongle } ?? .app
     }
 
     /// Fast path for lighting-only changes. Split into two debounced tasks
@@ -354,29 +337,26 @@ private struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Padding at top adds visual breathing room now that
-            // .ignoresSafeArea has pulled the content up over the
-            // titlebar strip — without this the mouse thumb touches
-            // the panel's top edge.
+            // Top padding clears the (hidden) titlebar strip.
             SidebarHeader()
-                .padding(.horizontal, 12)
-                .padding(.top, 40)
-                .padding(.bottom, 14)
-
-            sectionLabel("Profile")
-            ProfilePicker()
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 10)
+                .padding(.top, 34)
                 .padding(.bottom, 12)
 
-            sectionLabel("Configuration")
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(visibleSections) { s in
-                    sectionRow(s)
+            ZStack(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(visibleSections) { s in
+                        sectionRow(s)
+                    }
                 }
             }
             .padding(.horizontal, 8)
 
             Spacer(minLength: 0)
+
+            ProfilePicker()
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
 
             // Footnote when sections are hidden so users know they exist.
             if status.connection == .bluetooth {
@@ -408,39 +388,38 @@ private struct Sidebar: View {
             .padding(.bottom, 4)
     }
 
+    @Namespace private var selectionNS
+
     @ViewBuilder private func sectionRow(_ s: AppSection) -> some View {
         let selected = (selection == s)
         Button {
-            selection = s
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { selection = s }
         } label: {
-            HStack(spacing: 10) {
-                // Icon + text both take `.primary` when unselected so the
-                // row reads as a solid black label on the material,
-                // matching the selected row's solid-white contrast rather
-                // than fading the icon out with `.secondary`.
+            HStack(spacing: 9) {
                 Image(systemName: s.symbol)
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 20, alignment: .center)
-                    .foregroundStyle(selected ? Color.white : Color.primary)
-                Text(LocalizedStringKey(s.title))
                     .font(.system(size: 13))
-                    .foregroundStyle(selected ? Color.white : Color.primary)
+                    .frame(width: 18, alignment: .center)
+                    .foregroundStyle(.secondary)
+                Text(LocalizedStringKey(s.title))
+                    .font(.system(size: 13, weight: selected ? .medium : .regular))
+                    .foregroundStyle(.primary)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(selected ? Color.accentColor : Color.clear)
-            )
-            // Hover wash sits BEHIND the selected fill (background modifiers
-            // stack inside-out), so selected rows still read as accent while
-            // unselected rows pick up a soft primary tint under the pointer.
-            .hoverHighlight(cornerRadius: 7)
+            .padding(.horizontal, 9)
+            .frame(height: 30)
+            .background {
+                // One highlight shared by all rows; matchedGeometryEffect
+                // slides it to the new row with a spring.
+                if selected {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                        .matchedGeometryEffect(id: "sel", in: selectionNS)
+                }
+            }
+            .hoverHighlight(cornerRadius: 8, intensity: selected ? 0 : 0.04)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .hoverPointer()
     }
 }
 
@@ -501,9 +480,9 @@ private struct ProfilePicker: View {
             // treatment on the Menu itself sidesteps both.
             HStack(spacing: 10) {
                 Image(systemName: "person.crop.circle")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
-                    .frame(width: 20, alignment: .center)
+                    .frame(width: 18, alignment: .center)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(activeName)
                         .font(.system(size: 13, weight: .medium))
@@ -523,11 +502,8 @@ private struct ProfilePicker: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 7)
-                .fill(Color(nsColor: .quaternarySystemFill).opacity(0.6))
-        )
+        .padding(.horizontal, 9).padding(.vertical, 6)
+        .hoverHighlight(cornerRadius: 8, intensity: 0.05)
         .sheet(item: $renaming) { id in
             RenameSheet(name: $draftName) { newName in
                 let trimmed = newName.trimmingCharacters(in: .whitespaces)
@@ -607,52 +583,30 @@ private struct SidebarHeader: View {
     // thumbnail on top, product name below it, then a small
     // connection-state chip that reads left-to-right.
     var body: some View {
-        VStack(alignment: .center, spacing: 8) {
+        HStack(spacing: 10) {
             mouseThumb()
-                .frame(width: 52, height: 52)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(nsColor: .quaternarySystemFill))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.5)
-                )
-            VStack(spacing: 4) {
-                Text("BSK V3 X HS")
+                .frame(width: 34, height: 40)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: "BSK V3 X HS")
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                statusChip
+                HStack(spacing: 4) {
+                    Circle().fill(dotColor).frame(width: 6, height: 6)
+                    Text(verbatim: subtitleText)
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
         .onAppear { productImage.load() }
-    }
-
-    /// Small pill under the product name: connection glyph + subtitle
-    /// (battery % if we've got one, otherwise the transport name).
-    /// Neutral, subtle — doesn't compete with the section list below.
-    private var statusChip: some View {
-        HStack(spacing: 4) {
-            Image(systemName: dotIcon)
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(dotColor)
-            Text(verbatim: subtitleText)
-                .font(.system(size: 10, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color(nsColor: .quaternarySystemFill).opacity(0.6)))
     }
 
     @ViewBuilder private func mouseThumb() -> some View {
         if let img = productImage.mouse {
             Image(nsImage: img).resizable().interpolation(.high).scaledToFit()
-                .padding(4)
         } else {
             Image(systemName: "computermouse")
                 .font(.system(size: 28, weight: .light))
@@ -662,7 +616,7 @@ private struct SidebarHeader: View {
     private var dotColor: Color {
         switch status.connection {
         case .none:      return .secondary.opacity(0.5)
-        case .bluetooth: return .blue.opacity(0.85)
+        case .bluetooth: return status.awake ? .blue : .secondary.opacity(0.6)
         case .dongle:    return status.awake ? .green : .secondary.opacity(0.6)
         }
     }
@@ -707,16 +661,13 @@ private struct DetailHero: View {
         // more permanent home) — no ConnectionPill here; that removes
         // the duplication and gives the hero row breathing room for a
         // longer subtitle without competing with a chip.
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(LocalizedStringKey(section?.title ?? ""))
-                    .font(.system(size: 22, weight: .semibold))
-                Text(LocalizedStringKey(section?.subtitle ?? ""))
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
-            }
+        HStack {
+            Text(LocalizedStringKey(section?.title ?? ""))
+                .font(.system(size: 20, weight: .semibold))
+                .contentTransition(.opacity)
             Spacer()
         }
-        .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 14)
+        .padding(.horizontal, 26).padding(.top, 22).padding(.bottom, 12)
     }
 }
 

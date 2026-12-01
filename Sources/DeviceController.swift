@@ -542,6 +542,20 @@ final class DeviceController: ObservableObject {
         startPump()
     }
 
+    /// DPI stage / poll rate change from the menu bar popover. Shares the
+    /// panel's debounce slot so a popover click and a panel edit can't race.
+    func applyFromMenuBar(_ next: AppSettings) {
+        autoApplyTask?.cancel()
+        autoApplyTask = Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            if Task.isCancelled { return }
+            do { try await self.apply(next) }
+            catch is CancellationError {}
+            catch { Log.info("menu bar apply failed: \(error)") }
+        }
+    }
+
     /// Fast-path lighting write. Skips the full profile pipeline so tweaking
     /// color / effect / brightness lands on the mouse without also re-writing
     /// DPI, poll rate, and idle time (which can restart the LED's effect

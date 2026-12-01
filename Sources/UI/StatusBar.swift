@@ -24,8 +24,9 @@ struct StatusBar: View {
                     .foregroundStyle(.primary)
             case .ok(let m):
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.green)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white, .green)
+                    .symbolEffect(.bounce, value: m)
                 Text(m)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.primary)
@@ -55,9 +56,11 @@ struct StatusBar: View {
                 .accessibilityLabel(Text("Dismiss"))
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .liquidGlass(cornerRadius: 12)
-        .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+        .padding(.leading, 9)
+        .padding(.trailing, 13)
+        .padding(.vertical, 7)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
     }
 }

@@ -23,7 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         trayController = TrayController(
             status: deviceController.status,
             actions: .init(
-                openPanel: { [weak self] anchor in self?.panelController.toggle(anchor: anchor) }
+                openPanel: { [weak self] anchor in self?.panelController.toggle(anchor: anchor) },
+                applyQuick: { [weak self] next in self?.deviceController.applyFromMenuBar(next) }
             )
         )
         deviceController.start()
