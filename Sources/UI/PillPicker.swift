@@ -54,7 +54,9 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
         c.role = .tabs
         c.borderShape = .capsule
         c.controlSize = size
-        c.segmentDistribution = .fillEqually
+        // .fillEqually overrides setWidth and sizes every segment to the
+        // widest label; with explicit widths use .fit so they are honoured.
+        c.segmentDistribution = segmentWidth == nil ? .fillEqually : .fit
         if let w = segmentWidth {
             for i in 0..<labels.count { c.setWidth(w, forSegment: i) }
         } else if fill {
@@ -79,7 +81,12 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
         let size = nsView.intrinsicContentSize
-        let w = fill && segmentWidth == nil ? (proposal.width ?? size.width) : size.width
+        // fillEqually ignores per-segment widths on macOS 27 and sizes to the
+        // widest label (~61 pt), so five segments overflowed the 300 pt
+        // popover. Pin the total width instead and let the control fill it.
+        let w: CGFloat
+        if let sw = segmentWidth { w = sw * CGFloat(labels.count) }
+        else { w = fill ? (proposal.width ?? size.width) : size.width }
         return CGSize(width: w, height: size.height)
     }
 
