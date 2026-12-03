@@ -15,8 +15,6 @@ let ModifierTapDwell: TimeInterval = 0.05
 enum ModifierSide: String, Codable, CaseIterable, Identifiable {
     case left, right
     var id: String { rawValue }
-    /// Short label for the L / R chips in the picker.
-    var shortLabel: String { self == .left ? "L" : "R" }
     var label: String { self == .left ? "Left" : "Right" }
 }
 
@@ -435,9 +433,11 @@ extension ButtonAction {
 }
 
 // ─── CGEventTap engine ────────────────────────────────────────────────
-// Listens for buttonNumber 3 (side back) and 4 (side forward) globally.
-// If mapping is not `.passthrough`, swallows the mouse event and synthesizes
-// the mapped key stroke. Requires Accessibility permission.
+// Global tap for the host side of button mapping: mouse buttons the
+// firmware doesn't own, the F19/F20 triggers the firmware sends for the
+// DPI / Hypershift buttons, and wheel notches (scroll remap, then
+// ScrollTransformer). A mapped event is swallowed and its action fired
+// (keystroke, click, app launch, text, …). Requires Accessibility.
 
 @MainActor
 final class ButtonMap: ObservableObject {
@@ -793,14 +793,10 @@ final class ButtonMap: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
-        // Re-enable the tap if macOS ever times it out on us. Also drop any
-        // in-flight Turbo timers — during the disabled window the physical
-        // button's UP event never reached us, so we don't know if it's
-        // still held. Best case scenario, the timer would keep auto-firing
-        // whatever action was mapped forever, until the user opens the app
-        // and changes the mapping.
+        // Re-enable the tap if macOS ever times it out on us. During the
+        // disabled window the physical button's UP event never reached us.
         //
-        // Just as critical: any modifier we sent keyDown for (via a
+        // Any modifier we sent keyDown for (via a
         // held-modifier mapping) is still virtually "held" from the
         // OS's point of view. If we don't release them here they stay
         // stuck until the app relaunches — user reports Cmd or Option
@@ -938,6 +934,13 @@ final class ButtonMap: ObservableObject {
         // (reverse + smoothing). Handling scroll here means the transformer
         // never runs on events we've already consumed for a button action.
         if type == .scrollWheel {
+            // Trackpad / Magic Mouse scrolling is continuous and arrives as
+            // dozens of events per swipe. Only a real wheel notch counts as
+            // scrollUp / scrollDown; ScrollTransformer passes these through
+            // too.
+            if event.getIntegerValueField(CGEventField(rawValue: 88)!) != 0 {
+                return Unmanaged.passUnretained(event)
+            }
             let dy = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
             let mappedBtn: MouseButton? = {
                 if dy > 0 { return .scrollUp }
@@ -949,12 +952,7 @@ final class ButtonMap: ObservableObject {
                 if action != .passthrough {
                     // Fires on every wheel tick — very hot. Debug-only.
                     Log.debug(.scroll, "tap saw \(btn.rawValue) → action=\(action.label)")
-                    // Turbo (rate-fire) is meaningless for scroll actions:
-                    // wheel events are one-shot with no matching "up"
-                    // event, so startTurbo would launch a repeating timer
-                    // with no way to stop it — actions fire forever until
-                    // the mapping changes or the app relaunches. Always
-                    // fire once per wheel tick regardless of the toggle.
+                    // One action per wheel notch.
                     this.fire(action)
                     return nil
                 }
@@ -1088,7 +1086,7 @@ final class ButtonMap: ObservableObject {
 
     // ─── Modifier-hold ───────────────────────────────────────────────
     // Per-button record of which modifier virtual keys we currently have
-    // "held down" via SetReport. Keyed by MouseButton.rawValue. On the
+    // "held down" via posted CGEvents. Keyed by MouseButton.rawValue. On the
     // matching button-up we post keyUp for each; on a stray up (mapping
     // changed mid-hold) `releaseHeldModifier` fires the cleanup.
     private var heldModifiers: [String: [SidedModifier]] = [:]
@@ -1343,7 +1341,10 @@ final class ButtonMap: ObservableObject {
     /// from top-left.
     private func currentMouseLocation() -> CGPoint {
         let loc = NSEvent.mouseLocation
-        return CGPoint(x: loc.x, y: (NSScreen.main?.frame.height ?? 0) - loc.y)
+        // The primary display (screens[0]) anchors both coordinate systems.
+        // NSScreen.main is the key window's screen and breaks the flip on
+        // multi-monitor setups with different heights.
+        return CGPoint(x: loc.x, y: (NSScreen.screens.first?.frame.height ?? 0) - loc.y)
     }
 
     /// Types a string at the current keyboard focus using

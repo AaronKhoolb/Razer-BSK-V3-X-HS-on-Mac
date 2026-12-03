@@ -71,11 +71,25 @@ final class GATTBattery: NSObject {
         manager = CBCentralManager(delegate: self, queue: nil)
     }
 
-    deinit {
-        // manager.stopScan() and letting CoreBluetooth tear down the
-        // peripheral connection on release is safe from any thread —
-        // CBCentralManager retains internally until the queue drains.
+    /// Drop the connection and stop all reconnect / scan activity. Called
+    /// when the mouse leaves Bluetooth, so the BLE radio isn't woken every
+    /// 30 s while the mouse is on the dongle or switched off.
+    func stop() {
+        reconnectTask?.cancel(); reconnectTask = nil
+        reconnectAttempts = 0
+        heldPlaceholder?.cancel(); heldPlaceholder = nil
+        if isScanning { manager.stopScan(); isScanning = false }
+        scanGeneration &+= 1
+        if let p = peripheral {
+            stopped = true
+            manager.cancelPeripheralConnection(p)
+        }
+        peripheral = nil
     }
+    /// True while the mouse is not on Bluetooth: set by `stop()`, cleared by
+    /// the next `refresh()`. Starts true so launching on the dongle doesn't
+    /// scan; DeviceController calls `refresh()` when Bluetooth is in use.
+    fileprivate var stopped = true
 
     /// Kick off a refresh. Fast path first (`retrieveConnectedPeripherals`)
     /// so we don't hit the radio when the mouse's Battery Service is
@@ -84,6 +98,9 @@ final class GATTBattery: NSObject {
     /// though it's paired at the HID profile level, so the scan path
     /// tends to be the one that actually delivers on this mouse.
     func refresh() {
+        // Cleared before the state guard: a refresh at launch over Bluetooth
+        // arrives before poweredOn, and that callback must then follow up.
+        stopped = false
         let s = manager.state
         Log.info(.gatt, "refresh: state=\(stateName(s))")
         guard s == .poweredOn else { return }
@@ -125,9 +142,12 @@ final class GATTBattery: NSObject {
         // callback is safer than pre-filtering by service UUID here.
         manager.scanForPeripherals(withServices: nil, options: nil)
         Log.info(.gatt, "started scan (name-filter, no service pre-filter)")
+        scanGeneration &+= 1
+        let generation = scanGeneration
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.scanDuration * 1_000_000_000))
-            guard let self, self.isScanning else { return }
+            // A later scan owns `isScanning` now; let its own timer end it.
+            guard let self, self.isScanning, self.scanGeneration == generation else { return }
             self.manager.stopScan()
             self.isScanning = false
             Log.info(.gatt, "scan window expired")
@@ -135,6 +155,7 @@ final class GATTBattery: NSObject {
     }
 
     private var isScanning = false
+    private var scanGeneration = 0
     private static let scanDuration: TimeInterval = 12
 
     private func stateName(_ s: CBManagerState) -> String {
@@ -176,8 +197,7 @@ final class GATTBattery: NSObject {
                 Log.debug(.gatt, "  · name=\"\(p.name ?? "?")\" id=\(p.identifier.uuidString) state=\(peripheralStateName(p.state))")
             }
             if let m = candidates.first(where: { p in
-                let name = (p.name ?? "").lowercased()
-                return name.contains("basilisk") || name.contains("bsk v3 x")
+                Razer.matchesProductName(p.name ?? "")
             }) {
                 found = m
                 break
@@ -191,7 +211,7 @@ final class GATTBattery: NSObject {
         peripheral = p
         p.delegate = self
         if p.state == .connected {
-            p.discoverServices([batteryService])
+            p.discoverServices([batteryService, deviceInfoService])
         } else {
             manager.connect(p, options: nil)
         }
@@ -219,7 +239,9 @@ extension GATTBattery: CBCentralManagerDelegate {
             Log.debug(.gatt, "centralManagerDidUpdateState: \(self.stateName(state))")
             if state == .poweredOn {
                 self.reconnectAttempts = 0
-                self.refresh()
+                // Only when the mouse is on Bluetooth; on the dongle the
+                // radio stays quiet until DeviceController asks.
+                if !self.stopped { self.refresh() }
             } else {
                 // Radio went away (airplane mode, powered off, resetting…).
                 // Stop the scan and drop the peripheral so the next
@@ -238,8 +260,7 @@ extension GATTBattery: CBCentralManagerDelegate {
         let name = peripheral.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? ""
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let lower = name.lowercased()
-            guard lower.contains("basilisk") || lower.contains("bsk v3 x") else { return }
+            guard Razer.matchesProductName(name) else { return }
             Log.info(.gatt, "scan discovered \"\(name)\" rssi=\(RSSI)")
             self.manager.stopScan()
             self.isScanning = false
@@ -282,6 +303,7 @@ extension GATTBattery: CBCentralManagerDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             Log.info(.gatt, "didDisconnect: \(name)\(errMsg.map { " — \($0)" } ?? "")")
+            if self.stopped { return }
             // BT stack sometimes drops the peripheral during radio nap.
             // Reconnect with exponential backoff so an out-of-range or
             // unpaired mouse doesn't produce infinite reconnect churn on

@@ -34,7 +34,7 @@ final class Updater: ObservableObject {
         return nil
     }
 
-    static var currentVersion: String {
+    nonisolated static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
@@ -58,11 +58,18 @@ final class Updater: ObservableObject {
 
     func check() async {
         if case .installing = state { return }
+        // A periodic re-check that fails (offline) must not hide an update
+        // we already found; keep offering it.
+        let known = available
         state = .checking
         do {
+            #if DEBUG
             // Test hook: `defaults write local.bskv3xhs BSKUpdateFeedURL <url>`
             // points the check at a local copy of the releases/latest JSON.
             let feed = UserDefaults.standard.string(forKey: "BSKUpdateFeedURL").flatMap(URL.init(string:)) ?? Self.latestAPI
+            #else
+            let feed = Self.latestAPI
+            #endif
             var req = URLRequest(url: feed)
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             req.setValue("BSKV3XHS-Updater", forHTTPHeaderField: "User-Agent")
@@ -79,21 +86,29 @@ final class Updater: ObservableObject {
             }
         } catch {
             Log.warn("update: check failed: \(error)")
-            state = .failed(String(describing: error))
+            state = known.map(State.available) ?? .failed(String(describing: error))
         }
     }
 
     func install() async {
         guard let release = available else { return }
         state = .installing
+        var work: URL?
         do {
             let newApp = try await download(release)
-            try verify(newApp)
+            work = newApp.deletingLastPathComponent()
+            // Unzip already ran off the main thread; signature checks on a
+            // whole bundle take long enough to stall the UI too.
+            try await Task.detached(priority: .userInitiated) {
+                try Self.verify(newApp, ownRequirement: Self.runningCertRequirement(),
+                                bundleID: Self.bundleID, minimumVersion: release.version)
+            }.value
             try replaceRunningApp(with: newApp)
             Log.info("update: installed \(release.version), relaunching")
             relaunch()
         } catch {
             Log.warn("update: install failed: \(error)")
+            if let work { try? FileManager.default.removeItem(at: work) }
             state = .failed(String(describing: error))
         }
     }
@@ -102,10 +117,13 @@ final class Updater: ObservableObject {
 
     nonisolated static func parseRelease(_ data: Data) throws -> Release {
         struct Asset: Decodable { let name: String; let browser_download_url: URL }
-        struct Payload: Decodable { let tag_name: String; let html_url: URL; let assets: [Asset]; let draft: Bool?; let prerelease: Bool? }
+        struct Payload: Decodable { let tag_name: String; let html_url: URL; let assets: [Asset] }
         let p = try JSONDecoder().decode(Payload.self, from: data)
         guard let zip = p.assets.first(where: { $0.name.hasSuffix(".app.zip") }) else {
             throw UpdateError("release \(p.tag_name) has no .app.zip asset")
+        }
+        guard zip.browser_download_url.scheme == "https" else {
+            throw UpdateError("release asset is not served over https")
         }
         let version = p.tag_name.hasPrefix("v") ? String(p.tag_name.dropFirst()) : p.tag_name
         return Release(version: version, pageURL: p.html_url, zipURL: zip.browser_download_url)
@@ -131,11 +149,19 @@ final class Updater: ObservableObject {
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("bskv3xhs-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        try run("/usr/bin/ditto", ["-x", "-k", tmpZip.path, work.path])
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try Self.run("/usr/bin/ditto", ["-x", "-k", tmpZip.path, work.path])
+            }.value
+        } catch {
+            try? FileManager.default.removeItem(at: work)
+            throw error
+        }
         try? FileManager.default.removeItem(at: tmpZip)
         let name = Bundle.main.bundleURL.lastPathComponent
         let app = work.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: app.path) else {
+            try? FileManager.default.removeItem(at: work)
             throw UpdateError("\(name) not found in the downloaded zip")
         }
         return app
@@ -144,8 +170,14 @@ final class Updater: ObservableObject {
     /// The new bundle must have a valid signature, the same bundle id, and
     /// (when the running app is certificate-signed) the same leaf
     /// certificate, i.e. satisfy the running app's designated requirement
-    /// minus any cdhash pin.
-    private func verify(_ app: URL) throws {
+    /// minus any cdhash pin. Its own version must be at least the release's,
+    /// so an older signed build can't be installed as an "update".
+    nonisolated private static func verify(_ app: URL, ownRequirement: String?,
+                                           bundleID: String, minimumVersion: String) throws {
+        let newVersion = Bundle(url: app)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        guard !isNewer(minimumVersion, than: newVersion), isNewer(newVersion, than: currentVersion) else {
+            throw UpdateError("downloaded app is version \(newVersion), expected \(minimumVersion); not installing")
+        }
         var newCode: SecStaticCode?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &newCode) == errSecSuccess, let newCode else {
             throw UpdateError("can't read the new app's signature")
@@ -157,7 +189,7 @@ final class Updater: ObservableObject {
         // Accept the project release certificate, or whatever certificate
         // signed the running build (a maintainer's local build).
         var candidates = ["identifier \"\(bundleID)\" and certificate leaf = H\"\(Self.releaseCertSHA1)\""]
-        if let own = runningCertRequirement() { candidates.append(own) }
+        if let own = ownRequirement { candidates.append(own) }
         for text in candidates {
             var req: SecRequirement?
             if SecRequirementCreateWithString(text as CFString, [], &req) == errSecSuccess, let req,
@@ -168,22 +200,16 @@ final class Updater: ObservableObject {
         throw UpdateError("new app is not signed by the BSK V3 X HS release certificate; not installing")
     }
 
-    private var bundleID: String { Bundle.main.bundleIdentifier ?? "local.bskv3xhs" }
+    nonisolated private static var bundleID: String { Bundle.main.bundleIdentifier ?? "local.bskv3xhs" }
 
     /// The running app's designated requirement, when it names a certificate
     /// (an ad-hoc build's requirement is a cdhash no other build can meet).
-    private func runningCertRequirement() -> String? {
-        var me: SecCode?, st: SecStaticCode?, dr: SecRequirement?, text: CFString?
-        guard SecCodeCopySelf([], &me) == errSecSuccess, let me,
-              SecCodeCopyStaticCode(me, [], &st) == errSecSuccess, let st,
-              SecCodeCopyDesignatedRequirement(st, [], &dr) == errSecSuccess, let dr,
-              SecRequirementCopyString(dr, [], &text) == errSecSuccess, let s = text as String?,
-              s.contains("certificate") else { return nil }
-        return s
+    nonisolated private static func runningCertRequirement() -> String? {
+        AppRelaunch.designatedRequirement().flatMap { $0.contains("certificate") ? $0 : nil }
     }
 
     /// SHA-1 of the "BSK V3 X HS Release" certificate that release.sh signs with.
-    static let releaseCertSHA1 = "a0b1a540dcd011b804f89a8d06cc7b2f2775472d"
+    nonisolated static let releaseCertSHA1 = "a0b1a540dcd011b804f89a8d06cc7b2f2775472d"
 
     private func replaceRunningApp(with newApp: URL) throws {
         let current = Bundle.main.bundleURL
@@ -200,7 +226,7 @@ final class Updater: ObservableObject {
         }
     }
 
-    private func run(_ tool: String, _ args: [String]) throws {
+    nonisolated private static func run(_ tool: String, _ args: [String]) throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args

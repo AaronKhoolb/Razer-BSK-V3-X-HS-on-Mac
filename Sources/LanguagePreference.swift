@@ -91,20 +91,10 @@ enum LanguagePreference {
         }
     }
 
-    /// Terminate the current process and re-open the app bundle. Used
-    /// after a language change so the fresh process picks up the new
-    /// `AppleLanguages`. Only terminates on a successful re-launch —
-    /// otherwise the user loses the app until they open it themselves.
+    /// Re-open the app so the fresh process picks up the new
+    /// `AppleLanguages`. Quits only once the new instance has launched.
+    @MainActor
     static func relaunch() {
-        let bundleURL = Bundle.main.bundleURL
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        task.arguments = ["-n", bundleURL.path]
-        do {
-            try task.run()
-            NSApp.terminate(nil)
-        } catch {
-            Log.warn("language relaunch failed: \(error)")
-        }
+        AppRelaunch.relaunch { error in Log.warn("language relaunch failed: \(String(describing: error))") }
     }
 }

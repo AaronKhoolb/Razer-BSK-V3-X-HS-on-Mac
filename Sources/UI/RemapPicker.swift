@@ -84,13 +84,13 @@ struct RemapPicker: View {
             // only hold what the firmware can perform.
             guard FirmwareBindings.hypershiftSupports(a) else { unsupportedNote = true; return }
             draft.buttons.setHypershift(a, for: button)
-            SettingsStore.shared.updateActive { $0 = draft }
+            SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
             onClose()
             return
         }
         draft.buttons.set(a, for: button)
         ButtonMap.shared.apply(draft.buttons)
-        SettingsStore.shared.updateActive { $0 = draft }
+        SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
         onClose()
     }
 
@@ -215,12 +215,12 @@ struct RemapPicker: View {
     private func setTurbo(_ t: TurboSettings) {
         if isHypershift {
             draft.buttons.setHypershiftTurbo(t, for: button)
-            SettingsStore.shared.updateActive { $0 = draft }
+            SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
             return
         }
         draft.buttons.setTurbo(t, for: button)
         ButtonMap.shared.apply(draft.buttons)
-        SettingsStore.shared.updateActive { $0 = draft }
+        SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
     }
 
     private func initialCategory() -> PickerCategory {
@@ -722,7 +722,7 @@ struct RemapPicker: View {
         let a = ButtonAction.sensitivity(.clutch(d))
         if isHypershift { draft.buttons.setHypershift(a, for: button) }
         else { draft.buttons.set(a, for: button); ButtonMap.shared.apply(draft.buttons) }
-        SettingsStore.shared.updateActive { $0 = draft }
+        SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
     }
 
     private var sensitivityPane: some View {
@@ -827,7 +827,7 @@ struct RemapPicker: View {
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = false
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "Choose"
+        panel.prompt = String(localized: "Choose")
         if panel.runModal() == .OK, let url = panel.url {
             launchName = url.deletingPathExtension().lastPathComponent
             launchURL = url.absoluteString
@@ -890,33 +890,8 @@ private struct CategoryList: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(categories, id: \.self) { c in
-                    let on = c == selection
-                    Button {
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { selection = c }
-                    } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: c.symbol)
-                                .font(.system(size: 13))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 18)
-                            Text(LocalizedStringKey(c.label))
-                                .font(.system(size: DS.fMediumBody, weight: on ? .medium : .regular))
-                                .foregroundStyle(.primary)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 9)
-                        .frame(height: 30)
-                        .background {
-                            if on {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.primary.opacity(0.08))
-                                    .matchedGeometryEffect(id: "sel", in: ns)
-                            }
-                        }
-                        .hoverHighlight(cornerRadius: 8, intensity: on ? 0 : 0.04)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    NavRow(symbol: c.symbol, title: LocalizedStringKey(c.label),
+                           selected: c == selection, namespace: ns) { selection = c }
                 }
             }
             .padding(10)

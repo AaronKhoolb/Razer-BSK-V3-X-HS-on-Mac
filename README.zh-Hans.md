@@ -109,7 +109,7 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
 从 0.5.0 或更早版本更新之后），点卡片上的授权按钮：它会清掉旧记录并重新
 申请。
 
-App 会检查 GitHub 上的新版本，并可以直接在 App 里安装（设备 → 更新，或者
+App 会检查 GitHub 上的新版本，并可以直接在 App 里安装（通用 → 更新，或者
 菜单栏菜单）。
 
 ---

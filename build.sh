@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build BSK V3 X HS.app — Swift menu bar app with IOKit HID.
-# No Apple Developer account needed; ad-hoc code sign for personal use.
+# No Apple Developer account needed; signs with the most stable identity
+# available (see the preference order below).
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -54,7 +55,9 @@ done
 #   1) An Apple Development / Apple Distribution cert (from Xcode)
 #   2) The self-signed "BSK V3 X HS Dev" cert (from setup-cert.sh)
 #   3) Ad-hoc (falls back — requires re-granting permissions per rebuild)
-IDENTITIES=$(/usr/bin/security find-identity -v -p codesigning)
+# No -v: it lists only trusted identities and hides the self-signed
+# certificates from setup-cert.sh.
+IDENTITIES=$(/usr/bin/security find-identity -p codesigning)
 # awk to pull the first quoted-identity string matching a preferred name,
 # avoiding `head` which on this system is aliased to a Perl HTTP helper.
 first_match() {

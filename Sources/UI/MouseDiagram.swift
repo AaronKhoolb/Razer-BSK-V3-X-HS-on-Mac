@@ -250,7 +250,7 @@ private struct Callout: View {
             VStack(alignment: onLeft ? .trailing : .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     if onLeft { Spacer(minLength: 0) }
-                    Text(button.label)
+                    Text(LocalizedStringKey(button.label))
                         .font(.system(size: 11, weight: .semibold))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -317,7 +317,7 @@ private struct Callout: View {
         case .keyStroke(let k):
             KeyComboChip(combo: k)
         default:
-            Text(displayText)
+            Text(LocalizedStringKey(displayText))
                 .font(.system(size: 10))
                 .foregroundStyle(remappable ? .primary : .secondary)
                 .lineLimit(1)

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Owns the settings window. Lazily creates it on first open, positions it at
-/// the top-left of the primary display, then lets the user drag it wherever.
+/// the top-right of the primary display, then lets the user drag it wherever.
 ///
 /// Uses an explicit outside-click NSEvent monitor to dismiss the panel
 /// instead of `hidesOnDeactivate`. Reason: `hidesOnDeactivate` causes a
@@ -19,6 +19,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private let status: Status
     private let controller: DeviceController
     private var window: NSWindow?
+    func owns(_ w: NSWindow) -> Bool { w === window }
     /// Retained handle to the outside-click NSEvent monitor. Installed on
     /// `show`, removed on `hide` — do not leak across shows or macOS
     /// starts firing multiple handlers per click.
@@ -272,18 +273,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         // matches standard macOS app behavior.
         w.isMovableByWindowBackground = false
         w.isReleasedWhenClosed = false
-        // Make the window itself transparent so the SwiftUI `.glassEffect()`
-        // in MainView's detail column (and the sidebar's own vibrancy
-        // material) can refract the desktop / apps behind, instead of
-        // compositing over the default opaque window background. macOS 26
-        // Liquid Glass looks flat without this.
-        // Opaque white window (redesign 2026-12): only the floating
-        // sidebar is glass, and it refracts the window content beneath it.
+        // Opaque window: only the floating sidebar is glass, and it
+        // refracts the window content beneath it.
         w.isOpaque = true
         w.backgroundColor = .textBackgroundColor
-        // Hide all traffic-light buttons — user request. Keep .closable
-        // in the styleMask (so Tahoe still renders the floating-sidebar
-        // container treatment) but make the buttons themselves invisible.
+        // Hide all traffic-light buttons (user request). The styleMask has
+        // no .closable either; see the note on the NSWindow above.
         w.standardWindowButton(.closeButton)?.isHidden = true
         w.standardWindowButton(.miniaturizeButton)?.isHidden = true
         w.standardWindowButton(.zoomButton)?.isHidden = true
@@ -295,10 +290,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         // icon does) so switching desktops doesn't leave the settings
         // window stranded on the Space it was opened from.
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        // Float above ordinary windows so the settings panel stays
-        // available while the user is working in another app — matches
-        // Synapse's "utility overlay" feel and the user's request that
-        // the panel be permanently on top.
+        // Float above ordinary windows while open. A click in any other
+        // app still hides it (outside-click monitor, see the class note).
         w.level = .floating
         // Snap open — no zoom / genie animation.
         w.animationBehavior = .none

@@ -38,7 +38,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Personal use only.</string>
+	<string>MIT License.</string>
 	<key>NSInputMonitoringUsageDescription</key>
 	<string>Read the mouse's battery, DPI, and lighting state, and detect when it wakes. Without this the app cannot talk to the mouse at all.</string>
 	<key>NSPrincipalClass</key>

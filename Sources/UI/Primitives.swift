@@ -65,35 +65,6 @@ struct Card<Content: View>: View {
     }
 }
 
-// ─── InfoRow: key / value pair used in the Device pane ──────────────
-
-struct InfoRow: View {
-    let key: String
-    let value: String
-    let mono: Bool
-    init(_ key: String, _ value: String, mono: Bool = false) {
-        self.key = key; self.value = value; self.mono = mono
-    }
-    var body: some View {
-        HStack {
-            // Key labels ("Product", "Firmware" …) always localize.
-            Text(LocalizedStringKey(key))
-                .font(.system(size: DS.fBody)).foregroundStyle(.secondary)
-                .frame(width: 140, alignment: .leading)
-            // Values are usually hardware data (hex, versions, serials) —
-            // localizing is a no-op for those since Localizable.strings has
-            // no entry, and SwiftUI falls back to the literal. For values
-            // that ARE natural language ("Bluetooth", "Dongle only"), the
-            // lookup succeeds and we get the user's locale.
-            Text(LocalizedStringKey(value))
-                .font(.system(size: DS.fBody, design: mono ? .monospaced : .default))
-            Spacer()
-        }
-        .padding(.vertical, 3)
-        Divider().opacity(0.35)
-    }
-}
-
 // ─── SelectableCard: the "list-row card" surface used across panes ────
 //
 // RemapPicker's bigRow / chip / aiRow / shortcutRow and ProfilePane's

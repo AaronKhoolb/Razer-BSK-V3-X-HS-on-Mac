@@ -28,9 +28,10 @@ echo "→ Version: $VERSION"
 bash build.sh
 
 # ─── Sign with the release certificate ───────────────────────────
-# build.sh signs with whichever cert is first available on the machine;
-# an Apple Development cert embeds the developer's email, so the public
-# binary is re-signed with the self-signed "BSK V3 X HS Release" cert.
+# build.sh already prefers the release cert when it is in the keychain;
+# re-signing here guarantees it even on a machine where build.sh fell
+# back to another identity (an Apple Development cert would embed the
+# developer's email in the public binary).
 #
 # It has to be the SAME certificate every release: macOS ties the
 # Accessibility / Input Monitoring grants to the signing requirement

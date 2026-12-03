@@ -95,7 +95,12 @@ final class TrayPopoverWindow: NSPanel {
 
     /// Places the window under `anchor` (screen coordinates of the status
     /// item), right-aligned to it like system extras, and keeps it on screen.
+    /// Bumped on every present/dismiss so a fade-out that finishes after
+    /// the popover was reopened doesn't hide the new one.
+    private var transition = 0
+
     func present(below anchor: NSRect) {
+        transition &+= 1
         let size = host.fittingSize
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
         let vis = screen?.visibleFrame ?? .zero
@@ -131,12 +136,17 @@ final class TrayPopoverWindow: NSPanel {
 
     func dismiss(animated: Bool) {
         guard isVisible else { return }
+        transition &+= 1
         guard animated else { orderOut(nil); return }
+        let t = transition
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.14
             animator().alphaValue = 0
         }, completionHandler: { [weak self] in
-            MainActor.assumeIsolated { self?.orderOut(nil) }
+            MainActor.assumeIsolated {
+                guard let self, self.transition == t else { return }
+                self.orderOut(nil)
+            }
         })
     }
 

@@ -45,7 +45,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         defer { launchActivationSeen = true }
         guard launchActivationSeen, NSApp.activationPolicy() == .regular else { return }
-        panelController?.toggle(anchor: nil)
+        // Activation that brings up one of our own windows (About from the
+        // tray menu) is not a Cmd-Tab back to the app; leave the panel be.
+        DispatchQueue.main.async { [weak self] in
+            guard let panel = self?.panelController else { return }
+            if let key = NSApp.keyWindow, !panel.owns(key) { return }
+            panel.toggle(anchor: nil)
+        }
     }
     private var launchActivationSeen = false
 

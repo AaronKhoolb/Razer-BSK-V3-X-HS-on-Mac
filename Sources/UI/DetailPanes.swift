@@ -336,32 +336,8 @@ struct AppPane: View {
     }
 }
 
-/// Switch row with an optional one-line explanation under the label.
-private struct SettingToggle: View {
-    let title: LocalizedStringKey
-    let detail: LocalizedStringKey?
-    @Binding var isOn: Bool
-    init(_ title: LocalizedStringKey, detail: LocalizedStringKey? = nil, isOn: Binding<Bool>) {
-        self.title = title; self.detail = detail; self._isOn = isOn
-    }
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .medium))
-                if let detail {
-                    Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
-            Toggle("", isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
-        }
-    }
-}
-
 struct ButtonsPane: View {
     @Binding var draft: AppSettings
-    @ObservedObject private var buttonMap = ButtonMap.shared
     @State private var selected: MouseButton? = nil
     @State private var layer: Razer.ButtonLayer = .normal
     @State private var editingHotspots: Bool = false

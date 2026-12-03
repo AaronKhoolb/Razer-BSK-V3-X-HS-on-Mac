@@ -8,6 +8,13 @@ import Foundation
 // VARSTORE = 0x01 writes to onboard memory so changes survive sleep/replug.
 
 enum Razer {
+    /// Whether a product / peripheral / power-source name is this mouse.
+    /// One definition for every lookup (HID, IOPowerSources, IORegistry,
+    /// GATT) so they agree on which spellings count.
+    static func matchesProductName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.contains("basilisk") || lower.contains("bsk v3 x") || lower.contains("bsk-v3-x")
+    }
     // ─── Dongle (2.4 GHz HyperSpeed, wired) ──────────────────────────
     static let vendorID:  UInt16 = 0x1532
     static let productID: UInt16 = 0x00B9      // Basilisk V3 X HyperSpeed
@@ -191,16 +198,6 @@ enum Razer {
         switch b { case 0x01: return 1000; case 0x02: return 500; case 0x08: return 125; default: return nil }
     }
 
-    static func dpiRead(storage: Storage = .onboard) -> [UInt8] {
-        frame(class: 0x04, id: 0x85, args: [storage.rawValue, 0, 0, 0, 0, 0, 0])
-    }
-    static func dpiWrite(_ x: Int, _ y: Int, storage: Storage = .onboard) -> [UInt8] {
-        let cx = UInt16(max(100, min(45000, x))), cy = UInt16(max(100, min(45000, y)))
-        return frame(class: 0x04, id: 0x05, args: [storage.rawValue,
-            UInt8((cx >> 8) & 0xFF), UInt8(cx & 0xFF),
-            UInt8((cy >> 8) & 0xFF), UInt8(cy & 0xFF), 0, 0])
-    }
-
     static func dpiStagesRead(storage: Storage = .onboard) -> [UInt8] {
         var args: [UInt8] = [storage.rawValue]; while args.count < 0x26 { args.append(0) }
         return frame(class: 0x04, id: 0x86, args: args)
@@ -279,9 +276,5 @@ enum Razer {
     static func brightnessWrite(_ level: UInt8, storage: Storage = .onboard) -> [UInt8] {
         // class=0x0F cmd=0x04, data_size=0x03: [store, led, level]
         return frame(class: 0x0F, id: 0x04, args: [storage.rawValue, scrollLED, level])
-    }
-    static func brightnessRead() -> [UInt8] {
-        // class=0x0F cmd=0x84, data_size=0x03: [store, led, 0]
-        return frame(class: 0x0F, id: 0x84, args: [Storage.onboard.rawValue, scrollLED, 0])
     }
 }

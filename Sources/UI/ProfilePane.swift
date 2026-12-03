@@ -30,7 +30,7 @@ struct ProfilePane: View {
     var body: some View {
         SettingsGroup("Profiles") {
             ForEach(store.file.profiles) { p in profileRow(p) }
-            SettingRow("\(store.file.profiles.count) profiles") {
+            SettingRow(store.file.profiles.count == 1 ? LocalizedStringKey("1 profile") : "\(store.file.profiles.count) profiles") {
                 HStack(spacing: 8) {
                     Button { importProfile() } label: {
                         Label("Import…", systemImage: "square.and.arrow.down")
@@ -246,44 +246,6 @@ struct ProfilePane: View {
 
     // MARK: - Auto-switch card
 
-    @ViewBuilder
-    private func autoSwitchCardBody(_ active: Profile) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Switch profiles automatically").font(.system(size: 13, weight: .medium))
-                Text(store.file.autoSwitch
-                     ? "The app in front picks the profile."
-                     : "Off: the profile only changes when you pick one.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Toggle("", isOn: Binding(get: { store.file.autoSwitch },
-                                     set: { store.setAutoSwitch($0) }))
-                .labelsHidden().toggleStyle(.switch).controlSize(.small)
-        }
-        Divider().opacity(0.4)
-        Group {
-            Text("When one of these apps comes to the front, \(active.name) turns on.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            triggerAppsList(for: active)
-            Button {
-                pickingFor = active.id
-            } label: {
-                Label("Add app", systemImage: "plus")
-            }
-            .buttonStyle(.bordered)
-            Divider().opacity(0.4)
-            Text(defaultFootnote)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .opacity(store.file.autoSwitch ? 1 : 0.45)
-    }
-
     private var defaultFootnote: String {
         if let did = store.file.defaultID, let d = store.file.profiles.first(where: { $0.id == did }) {
             return String(localized: "In any other app, \(d.name) (the default) is used. Change the default from a profile's … menu.")
@@ -291,30 +253,9 @@ struct ProfilePane: View {
         return String(localized: "No default profile: in other apps the current profile stays on. Pick one with Use as default in a profile's … menu.")
     }
 
-    /// List of trigger-app rows for `profile`. Each row resolves the bundle
-    /// ID to an installed app when possible so users see the icon + real
-    /// name; a stale bundle ID (app uninstalled since binding) still shows
-    /// with an "unknown" glyph and remains removable.
-    @ViewBuilder
-    private func triggerAppsList(for profile: Profile) -> some View {
-        if profile.triggerBundleIDs.isEmpty {
-            Text("No apps yet.")
-                .font(.system(size: 12))
-                .foregroundStyle(.tertiary)
-                .padding(.vertical, 2)
-        } else {
-            VStack(spacing: 4) {
-                ForEach(profile.triggerBundleIDs, id: \.self) { bid in
-                    triggerAppRow(bundleID: bid, profileID: profile.id)
-                }
-            }
-        }
-    }
-
     /// One trigger-app row. Big icon + name, faint bundle-ID underneath
     /// (helps users notice when two apps share a name), remove button on
-    /// the right. Uses `.thinMaterial` so it blends with the Card's own
-    /// material instead of sitting on top of it as an opaque slab.
+    /// the right.
     @ViewBuilder
     private func triggerAppRow(bundleID: String, profileID: UUID) -> some View {
         let resolved = resolveApp(bundleID)

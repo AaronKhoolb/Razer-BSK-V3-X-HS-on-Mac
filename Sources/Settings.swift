@@ -170,7 +170,7 @@ struct LowBatterySettings: Codable, Equatable {
     /// Percentage at (or below) which alert + dim engage. Default 15 matches
     /// Synapse's low-battery threshold for this mouse. Full 1–100 range is
     /// allowed so users who want per-1%-drop banners can just park it at
-    /// 100 — the per-drop cadence already lives in checkLowBatteryEvent.
+    /// 100 — the per-drop cadence already lives in LowBatteryWatcher.
     var threshold: Int = 15
     /// On-board Low Power Mode threshold (5…100, step 5). Stored in the
     /// mouse, which acts on it by itself; see Razer.lowPowerWrite.
@@ -302,6 +302,22 @@ struct SettingsFile: Codable, Equatable {
         defaultID = try c.decodeIfPresent(UUID.self, forKey: .defaultID)
         autoSwitch = try c.decodeIfPresent(Bool.self, forKey: .autoSwitch) ?? true
     }
+
+    /// Fix references that point at no profile (hand-edited or half-written
+    /// file). A dangling `activeID` made `current` fall back to defaults and
+    /// `updateActive` drop every edit.
+    func repaired() -> SettingsFile {
+        var f = self
+        if f.profiles.isEmpty {
+            let id = UUID()
+            f.profiles = [Profile(id: id, name: "Default", settings: .defaults)]
+            f.activeID = id
+        }
+        let ids = Set(f.profiles.map(\.id))
+        if !ids.contains(f.activeID) { f.activeID = f.profiles[0].id }
+        if let d = f.defaultID, !ids.contains(d) { f.defaultID = nil }
+        return f
+    }
 }
 
 /// One saved profile. `triggerBundleIDs` opts the profile into auto-switch:
@@ -337,6 +353,10 @@ final class SettingsStore: ObservableObject {
     static let shared = SettingsStore()
     let fileURL: URL
     @Published private(set) var file: SettingsFile
+    /// True when this launch found a readable settings.json. The Mac's saved
+    /// profile then wins over whatever the mouse holds; only a fresh install
+    /// imports the mouse's on-board values.
+    private(set) var loadedFromDisk = false
     /// Background queue for the disk write. Encoding still runs on main
     /// (needs to snapshot the actor-isolated `file`) but the actual atomic
     /// write no longer blocks main during slider drags — Turbo / DPI slider
@@ -395,7 +415,8 @@ final class SettingsStore: ObservableObject {
             if let data = try? Data(contentsOf: fileURL) {
                 // Try the current (profiled) format first.
                 if let parsed = try? JSONDecoder().decode(SettingsFile.self, from: data) {
-                    self.file = parsed
+                    self.file = parsed.repaired()
+                    self.loadedFromDisk = true
                     return
                 }
                 // Legacy: an old settings.json that stored a flat AppSettings.
@@ -407,6 +428,7 @@ final class SettingsStore: ObservableObject {
                         profiles: [Profile(id: id, name: "Default", settings: legacy)],
                         activeID: id
                     )
+                    self.loadedFromDisk = true
                     self.save()   // migrate legacy → profiled format
                     return
                 }
@@ -457,13 +479,6 @@ final class SettingsStore: ObservableObject {
         return new.id
     }
 
-    /// Duplicate the active profile with an auto-suggested name. This is the
-    /// Synapse workflow — "I like this setup but want a variant for gaming"
-    /// — where cloning DPI/buttons/lighting/scroll all at once beats
-    /// clicking through every pane on a fresh profile.
-    @discardableResult
-    func duplicateActive() -> UUID? { duplicateProfile(file.activeID) }
-
     /// Copy any profile; the copy becomes active.
     @discardableResult
     func duplicateProfile(_ id: UUID) -> UUID? {
@@ -509,22 +524,6 @@ final class SettingsStore: ObservableObject {
     // These knobs feed the AppSwitchWatcher: when the focused app matches
     // some profile's `triggerBundleIDs`, that profile activates; otherwise
     // the watcher falls back to `defaultID` (if set).
-
-    /// Replace the trigger-app bundle-ID list for one profile.
-    func setTriggerBundleIDs(_ ids: [String], for profileID: UUID) {
-        guard let idx = file.profiles.firstIndex(where: { $0.id == profileID }) else { return }
-        // Dedupe + drop empties. Trigger lists are order-independent — the
-        // watcher matches by membership.
-        var seen = Set<String>()
-        let cleaned = ids.compactMap { bid -> String? in
-            let trimmed = bid.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
-            return trimmed
-        }
-        guard file.profiles[idx].triggerBundleIDs != cleaned else { return }
-        file.profiles[idx].triggerBundleIDs = cleaned
-        save()
-    }
 
     /// Add one bundle ID to a profile's trigger list (no-op if already there).
     func addTriggerBundleID(_ bundleID: String, to profileID: UUID) {
@@ -572,10 +571,6 @@ final class SettingsStore: ObservableObject {
         var version: Int
         var profile: Profile
     }
-
-    /// Encode the currently-active profile for export. Returns raw JSON —
-    /// callers decide where to write it (NSSavePanel, clipboard, etc).
-    func exportActive() throws -> Data { try exportProfile(file.activeID) }
 
     func exportProfile(_ id: UUID) throws -> Data {
         guard let source = file.profiles.first(where: { $0.id == id }) else {

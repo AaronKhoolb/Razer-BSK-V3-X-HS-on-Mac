@@ -162,16 +162,8 @@ final class Permissions: ObservableObject {
         return true
     }
 
-    /// Designated requirement of the running app: bundle id + certificate
-    /// for a cert-signed build, a cdhash for an ad-hoc one.
     private static func currentSignature() -> String {
-        var me: SecCode?, st: SecStaticCode?, dr: SecRequirement?, text: CFString?
-        guard SecCodeCopySelf([], &me) == errSecSuccess, let me,
-              SecCodeCopyStaticCode(me, [], &st) == errSecSuccess, let st,
-              SecCodeCopyDesignatedRequirement(st, [], &dr) == errSecSuccess, let dr,
-              SecRequirementCopyString(dr, [], &text) == errSecSuccess, let s = text as String?
-        else { return "unknown" }
-        return s
+        AppRelaunch.designatedRequirement() ?? "unknown"
     }
 
     func refresh() {
@@ -234,6 +226,18 @@ final class Permissions: ObservableObject {
 }
 
 enum AppRelaunch {
+    /// Designated requirement of the running app: bundle id + certificate
+    /// for a cert-signed build, a cdhash for an ad-hoc one.
+    nonisolated static func designatedRequirement() -> String? {
+        var me: SecCode?, st: SecStaticCode?, dr: SecRequirement?, text: CFString?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me,
+              SecCodeCopyStaticCode(me, [], &st) == errSecSuccess, let st,
+              SecCodeCopyDesignatedRequirement(st, [], &dr) == errSecSuccess, let dr,
+              SecRequirementCopyString(dr, [], &text) == errSecSuccess, let s = text as String?
+        else { return nil }
+        return s
+    }
+
     /// Start a fresh instance of this bundle, then quit this one. Uses
     /// LaunchServices rather than a helper child process: children of an
     /// app are killed with it when it quits, so a "wait, then reopen" shell

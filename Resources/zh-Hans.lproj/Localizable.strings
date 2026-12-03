@@ -10,56 +10,33 @@
 "Buttons" = "按键";
 "Lighting" = "灯效";
 "Power" = "电量";
-"Device" = "设备";
 
 /* ─── Section subtitles (shown in the pane header) ─────────────── */
-"DPI stages" = "DPI 档位";
 "Polling rate" = "轮询率";
-"Wheel direction and smoothing" = "滚轮方向与平滑";
-"Button remap and turbo" = "按键重映射与连点";
-"Scroll wheel LED" = "滚轮 LED";
-"Battery and idle sleep" = "电量与休眠";
-"Hardware and utilities" = "硬件信息与工具";
 
 /* ─── Sidebar footnote (BT-only mode) ─────────────────────────── */
 "Plug in the dongle for DPI, polling rate, and lighting." = "接入 HyperSpeed 接收器可配置 DPI、轮询率与灯效。";
 
 /* ─── Bluetooth banner ─────────────────────────────────────────── */
-"Connected via Bluetooth" = "已通过蓝牙连接";
 "Connected over Bluetooth — idle-sleep needs the dongle." = "已通过蓝牙连接 — 休眠时间需接入 HyperSpeed 接收器。";
-"Works over Bluetooth" = "蓝牙下可用";
-"Needs the dongle" = "需要接收器";
-"Scroll enhancements" = "滚轮增强";
 "Battery" = "电量";
 /* "DPI stages" is defined once in the section-subtitles block above. */
-"Firmware / serial" = "固件 / 序列号";
-"Sleep timer" = "休眠时间";
-"Bluetooth uses a stock HID profile — Razer tuning commands only reach the mouse via the 2.4 GHz dongle." = "蓝牙使用标准 HID 协议，Razer 私有调节指令只能通过 2.4 GHz 接收器发送到鼠标。";
 
 /* ─── Connection pill ─────────────────────────────────────────── */
 "Disconnected" = "未连接";
 "Bluetooth" = "蓝牙";
 "Connected" = "已连接";
-"Idle" = "休眠中";
 
 /* ─── Sensitivity pane ────────────────────────────────────────── */
-"Loading…" = "读取中…";
-"Active stage %lld" = "当前档位 %lld";
-"Cycle with the DPI button" = "使用鼠标 DPI 键切换档位";
 "DPI" = "DPI";
-"Add stage" = "添加档位";
-"%lld of 5" = "%lld / 5";
-"Click to switch to this stage on the mouse" = "点按可即时切换到此档位";
 
 /* ─── Report-rate pane ────────────────────────────────────────── */
-"Bluetooth caps at ~125 Hz on macOS. Dongle unlocks the full range." = "蓝牙下 macOS 会将轮询率限制在约 125 Hz。接入 HyperSpeed 接收器可解锁完整范围。";
 "125 Hz" = "125 Hz";
 "500 Hz" = "500 Hz";
 "1000 Hz" = "1000 Hz";
 
 /* ─── Scroll pane ─────────────────────────────────────────────── */
 "Enhanced scrolling" = "滚轮增强";
-"On" = "开";
 "Off" = "关";
 "Reverses and smooths the wheel. Trackpad untouched." = "反转并平滑鼠标滚轮，不影响触控板。";
 "Direction" = "方向";
@@ -67,25 +44,18 @@
 "Reverse horizontal scroll" = "反转水平方向";
 "Pairs with macOS's Natural scrolling — wheel goes Windows-style, trackpad stays natural." = "与 macOS 的自然滚动搭配使用：滚轮变为传统方向，触控板保持自然方向。";
 "Speed" = "速度";
-"Pixels per wheel notch. 1× ≈ macOS default." = "每格滚动的像素数，1× ≈ macOS 默认值。";
-"Smoothing" = "平滑";
 "Interpolate between ticks" = "在两格之间插值";
 "Turns each notch into a short glide. Off keeps raw steps." = "让每一格滚动变成短滑动。关闭后保持原始步进。";
-"Snappy (0%)" = "紧凑 (0%)";
-"Glide (100%)" = "滑动 (100%)";
-"Higher = longer glide, up to ~400 ms. Snappier feels closer to a raw wheel." = "值越大滑动越长，最长约 400 ms。数值小时更贴近原生滚轮的手感。";
 
 /* ─── Power pane ──────────────────────────────────────────────── */
 "Battery level" = "电量";
 /* HUD title (DPIStageHUD) — distinct from the "Battery at %lld%%." strings
    further down, which are the low-battery notification body. */
 "Battery %lld%%" = "电量 %lld%%";
-"Battery is low — consider replacing the AA" = "电量偏低——建议更换 AA 电池";
 "1× AA. macOS refreshes the reading every ~30 s." = "1 节 AA 电池，macOS 大约每 30 秒刷新一次读数。";
 "1× AA. Smoothed over 30 min to hide AA voltage recovery." = "1 节 AA 电池。读数在 30 分钟窗口内平滑处理，避免 AA 电压恢复带来的跳变。";
 "Idle sleep" = "休眠时间";
 "Requires the HyperSpeed dongle." = "需要 HyperSpeed 接收器。";
-"Mouse is currently set to" = "鼠标当前设为";
 "Mouse reports %lld min — firmware may ignore custom idle time." = "鼠标当前报告为 %lld 分钟——固件可能未采纳自定义休眠时间。";
 "1 min" = "1 分钟";
 "15 min" = "15 分钟";
@@ -102,13 +72,8 @@
 "Offline" = "未连接";
 "HyperSpeed dongle (2.4 GHz)" = "HyperSpeed 接收器 (2.4 GHz)";
 "Dongle only" = "仅接收器可用";
-"Preferences" = "偏好设置";
 "Launch at login" = "登录时启动";
-"Start automatically at login." = "登录 macOS 时自动启动。";
-"Utilities" = "工具";
-"Refresh from mouse" = "从鼠标刷新";
 "Show settings.json" = "显示 settings.json";
-"Copy device info" = "复制设备信息";
 "Show log" = "显示日志";
 "Quit" = "退出";
 "Re-read onboard settings" = "重新读取鼠标内置设置";
@@ -122,8 +87,6 @@
 "Accessibility permission required" = "需要辅助功能权限";
 "Button remap and scroll enhancements need permission to inject events on your behalf." = "按键重映射与滚轮增强需要 macOS 允许本应用代表你注入输入事件。";
 "Grant Accessibility" = "授予辅助功能权限";
-"After granting, click Recheck below." = "授权后请点击下方“重新检测”。";
-"Recheck" = "重新检测";
 "Drag to reposition callouts" = "拖动可重新定位标注";
 "Align labels" = "对齐标签";
 "Reset all" = "全部重置";
@@ -138,9 +101,6 @@
 /* ─── Profiles ────────────────────────────────────────────────── */
 "Switch profile" = "切换配置文件";
 "New profile" = "新建配置文件";
-"Duplicate active" = "复制当前配置";
-"Rename active" = "重命名当前配置";
-"Delete active" = "删除当前配置";
 "Rename profile" = "重命名配置文件";
 "Profile name" = "配置名称";
 "Cancel" = "取消";
@@ -266,19 +226,12 @@
 "Bluetooth · Idle" = "蓝牙 · 休眠中";
 "Dongle" = "接收器";
 "Dongle · Idle" = "接收器 · 休眠中";
-"Bluetooth · %lld%%" = "蓝牙 · %lld%%";
-"Dongle · %lld%%" = "接收器 · %lld%%";
-"Dongle · Idle · %lld%%" = "接收器 · 休眠中 · %lld%%";
 
 /* ─── Tray menu ───────────────────────────────────────────────── */
 "Profile" = "配置文件";
-"DPI stage" = "DPI 档位";
-"Stage %lld — %@ DPI" = "档位 %lld — %@ DPI";
 /* Keys are matched case-sensitively — TrayController asks for "Open Panel"
    with a capital P. The lowercase variant below predates that call site and
    never matched, so the tray's first row rendered in English on a zh UI. */
-"Open Panel" = "打开设置";
-"Open panel" = "打开设置";
 "Refresh" = "刷新";
 "Dismiss" = "关闭";
 
@@ -343,19 +296,12 @@
 "Zoom out (⌘-)" = "缩小 (⌘-)";
 
 /* ─── Auto-apply footer ───────────────────────────────────────── */
-"Applying…" = "应用中…";
 "Saved" = "已保存";
 
 /* ─── Low-battery behaviour ───────────────────────────────────── */
 "Low battery" = "低电量";
-"Notify at threshold" = "达到阈值时通知";
 "Show HUD at threshold" = "达到阈值时弹 HUD";
-"Pops a battery HUD in the top-right when the reading crosses the threshold, then again on every further drop." = "电量首次跌破阈值时在右上角弹一次电池 HUD，之后每再掉一个百分点再弹一次。";
-"Send a macOS notification once when battery drops below the threshold." = "电量首次跌破阈值时，发送一次 macOS 系统通知。";
 "Dim LED at threshold" = "达到阈值时降亮";
-"Cut LED brightness in half to extend AA life. Doesn't touch flash." = "将 LED 亮度减半以延长 AA 电池寿命，不写入内置存储。";
-"Battery at %lld%% — replace the AA soon." = "电量剩余 %lld%% — 建议尽快更换 AA 电池。";
-"Battery at %lld%%." = "电量剩余 %lld%%。";
 "BSK V3 X HS" = "BSK V3 X HS";
 
 /* ─── Profile import / export ─────────────────────────────────── */
@@ -377,24 +323,12 @@
 
 /* ─── Profiles pane (auto-switch) ─────────────────────────────── */
 "Profiles" = "配置文件";
-"Auto-switch by focused app" = "根据当前应用自动切换";
 "Auto-switch" = "自动切换";
-"Bring an app to the front and this profile activates. Move to any app that's not linked, and the default profile takes over." = "把绑定的应用切到前台，就会自动激活此配置；切换到没有绑定的应用时，回到默认配置。";
-"Trigger apps for" = "以下应用触发";
-"Add app…" = "添加应用…";
-"Choose from Applications…" = "从「应用程序」中选择…";
 "Choose an app to link" = "选择要绑定的应用";
 "Link" = "绑定";
 "Couldn't read that app's bundle ID" = "无法读取该应用的 Bundle ID";
 "The picked app is missing a valid Info.plist. Pick a different app." = "该应用缺少可用的 Info.plist，请换一个应用。";
-"1 app" = "1 个应用";
-"%lld apps" = "%lld 个应用";
-"Use this profile as the default" = "将此配置设为默认";
-"Currently defaulting to %@." = "当前默认为 %@。";
-"Fallback when the focused app doesn't match any trigger list." = "当前台应用不属于任何绑定列表时，回退到此配置。";
-"No apps linked yet. Add one below to make this profile activate on focus." = "尚未绑定任何应用。在下方添加应用后，切换到该应用时会自动启用此配置。";
 "Remove this app from the trigger list" = "从触发列表中移除该应用";
-"Rename" = "重命名";
 
 /* ─── AI Launcher additions (CLI section, subtitles) ──────────── */
 "Applies to chat apps below. CLI shortcuts always open in Terminal." = "仅作用于下方的对话应用，CLI 快捷方式始终使用终端打开。";
@@ -405,22 +339,17 @@
 "Command not found on PATH. Install it, then reopen this picker." = "PATH 中未找到该命令，请安装后重新打开此选择器。";
 
 /* ─── Sensitivity pane (System-Settings redesign) ─────────────── */
-"Sensitivity Stages" = "灵敏度档位";
 "Stage %lld" = "档位 %lld";
 "Add Stage" = "添加档位";
-"Enable X-Y Sensitivity" = "启用 X-Y 独立灵敏度";
 "Remove this stage" = "移除此档位";
 
 /* ─── Reporting pane (new copy) ───────────────────────────────── */
-"Higher rates reduce click and movement latency, at the cost of slightly higher battery use." = "更高的轮询率可降低点击与光标延迟，代价是电池消耗略增。";
 "Bluetooth is capped at ~125 Hz on macOS. Connect via the 2.4 GHz dongle for 500 or 1000 Hz." = "蓝牙下 macOS 会将轮询率限制在约 125 Hz。要用 500 或 1000 Hz 请接入 2.4 GHz 接收器。";
 
 /* ─── Low-battery notification (multi-drop copy) ──────────────── */
-"Sends a macOS notification when battery crosses the threshold, and again on each further drop." = "首次跌破阈值时发送 macOS 通知；之后每再往下跌都会重新通知。";
 
 /* ─── Utilities pane ──────────────────────────────────────────── */
 "Debug logging" = "调试日志";
-"Records every button press, scroll tick, and Bluetooth state change to the log. Only enable while investigating a specific issue — the log grows fast." = "把每一次按键、滚动和蓝牙状态变化都写入日志。仅在排查具体问题时开启，日志会增长得很快。";
 "Overridden by the BSKV3XHS_DEBUG environment variable this session." = "本次会话由 BSKV3XHS_DEBUG 环境变量覆盖。";
 "Clear log" = "清空日志";
 "Wipe /tmp/bskv3xhs.log so the next repro starts fresh." = "清空 /tmp/bskv3xhs.log，让下一次复现从空白开始。";
@@ -437,23 +366,18 @@
 /* ─── Menu bar preferences ────────────────────────────────────── */
 "Show in menu bar" = "在菜单栏中显示";
 "Show battery percentage" = "显示电池百分比";
-"When hidden, open BSK V3 X HS again from Finder or Spotlight to access this panel." = "隐藏后，可从访达或聚焦搜索再次打开 BSK V3 X HS 来访问此面板。";
 
 /* ─── Hypershift layer ────────────────────────────────────────── */
 "Standard" = "标准";
 "Hypershift" = "Hypershift";
 "Razer Hypershift" = "Razer Hypershift";
 "Hold this button to switch the other buttons to their Hypershift layer." = "按住此键时，其他按键切换到 Hypershift 层。";
-"Hypershift: what each button does while a button set to Razer Hypershift is held." = "Hypershift：按住设为 Razer Hypershift 的按键时，各按键的功能。";
 "This action needs the app, so it can't go on the Hypershift layer." = "此动作需要由 App 执行，不能放在 Hypershift 层。";
-"Low Power Mode" = "低功耗模式";
-"When wireless, the mouse enters Low Power Mode below this battery level: tracking speed and sensor acceleration are reduced to save battery. Stored in the mouse." = "无线连接时，电量低于这个值鼠标会进入低功耗模式：降低追踪速度和传感器加速度以节省电量。设置保存在鼠标里。";
 "DPI Clutch" = "DPI 离合";
 "While held, the mouse switches to the DPI below and goes back on release." = "按住时鼠标切换到下面的 DPI，松开后恢复。";
 "Clutch DPI" = "离合 DPI";
 "Switch off lighting" = "关闭灯光";
 "When display is turned off" = "显示器关闭时";
-"When idle for (minutes)" = "闲置一段时间后（分钟）";
 "Turns the LED off and back on when you return. Needs the app running and the HyperSpeed dongle, as in Synapse." = "关闭滚轮灯，你回来时自动打开。和 Synapse 一样，需要 App 在运行，并且通过 HyperSpeed 接收器连接。";
 
 /* Permissions */
@@ -480,13 +404,8 @@
 "Install update %@" = "安装更新 %@";
 
 /* Dock option */
-"Show in Dock while the panel is open" = "面板打开时在 Dock 中显示";
-"The panel stays open when you switch apps. Return to it from the Dock or Cmd-Tab." = "切换到其他 App 时面板保持打开，可以从 Dock 或 Cmd-Tab 切回来。";
 
 /* App pane */
-"App" = "应用";
-"Hardware details" = "硬件信息";
-"Menu bar, updates, and troubleshooting" = "菜单栏、更新与故障排查";
 "Menu bar and Dock" = "菜单栏与 Dock";
 "General" = "通用";
 "Troubleshooting" = "故障排查";
@@ -518,8 +437,6 @@
 "While the panel is open" = "面板打开时";
 "Always" = "始终";
 "Menu bar only." = "只显示在菜单栏。";
-"The Dock icon appears while the panel is open and goes away when it closes." = "面板打开时显示 Dock 图标，关闭面板后图标消失。";
-"The Dock icon stays while the app runs in the background. Open the panel from the Dock or Cmd-Tab." = "App 在后台运行时 Dock 图标一直显示，可以从 Dock 或 Cmd-Tab 打开面板。";
 
 /* Auto / manual profile switching */
 "Switch profiles automatically" = "自动切换配置文件";
@@ -530,8 +447,6 @@
 /* ─── 2026-12 redesign: menu bar window ───────────────────────── */
 "BSK V3 X HS Settings…" = "BSK V3 X HS 设置…";
 "Quick controls in the menu bar" = "菜单栏快捷控制";
-"Adds sensitivity and report rate pickers to the menu bar window. Needs the dongle." = "在菜单栏窗口里显示灵敏度和轮询率切换，需要接收器。";
-"App, device, and updates" = "App、设备与更新";
 "Shown only while this window is open." = "只在这个窗口打开时显示。";
 "Always shown. Open this window from the Dock or Cmd-Tab." = "一直显示，可以从 Dock 或 Cmd-Tab 打开这个窗口。";
 "When hidden, open BSK V3 X HS from Finder or Spotlight." = "隐藏后，可以从访达或聚焦搜索打开 BSK V3 X HS。";
@@ -559,10 +474,21 @@
 "Click a stage to make it active. The DPI button on the mouse cycles through them." = "点一个档位设为当前档位。鼠标上的 DPI 键会在这些档位间循环。";
 "%lld of 5 stages" = "%lld / 5 个档位";
 "Layer" = "按键层";
-"Hypershift: what each button does while the Hypershift button is held." = "Hypershift：按住 Hypershift 键时每个按键的功能。";
 "Hypershift applies while the Hypershift button is held." = "按住 Hypershift 键时使用 Hypershift 层。";
 "Apps for %@" = "%@ 的触发 App";
 "Add another app" = "再添加一个 App";
 "Manage profiles…" = "管理配置文件…";
-"Add a stage after this one" = "在这个档位后面添加一个";
-"Click a stage to make it active. The DPI button on the mouse cycles through them. Up to 5 stages." = "点一个档位设为当前档位，鼠标上的 DPI 键会在这些档位间循环。最多 5 个档位。";
+
+/* ─── Strings that were shown in English ─────────────────────── */
+"Letters" = "字母";
+"Numbers" = "数字";
+"Function" = "功能键";
+"Navigation" = "导航";
+"Special" = "特殊";
+"Disabled" = "禁用";
+"Fixed" = "固定";
+"Choose" = "选择";
+"STAGE %lld / %lld" = "档位 %lld / %lld";
+"Click to remap" = "点击重新映射";
+"Handled by mouse firmware / OS" = "由鼠标固件或系统处理";
+"Drag to move this label — click Done to finish" = "拖动以移动此标签，完成后点击“完成”";

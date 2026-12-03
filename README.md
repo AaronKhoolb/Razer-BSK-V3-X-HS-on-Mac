@@ -121,7 +121,7 @@ usually after updating from 0.5.0 or older), click the card's Grant
 button: it clears the stale record and asks again.
 
 The app checks GitHub for new releases and can install them in place
-(Device → Updates, or the menu bar menu).
+(General → Updates, or the menu bar menu).
 
 ---
 

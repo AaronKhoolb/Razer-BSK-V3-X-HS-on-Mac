@@ -6,27 +6,21 @@ import AppKit
 
 enum DS {
     // Spacing scale.
-    static let s1: CGFloat = 4
     static let s2: CGFloat = 8
     static let s3: CGFloat = 12
     static let s4: CGFloat = 16
-    static let s5: CGFloat = 20
 
     // Corner radii.
-    static let rMedium: CGFloat = 8
     static let rLarge: CGFloat  = 12
 
     // Font sizes.
     static let fCaption: CGFloat    = 11
     static let fBody: CGFloat       = 12
     static let fMediumBody: CGFloat = 13
-    static let fSubtitle: CGFloat   = 15
 
     // Palette (all through NSColor semantic names so light/dark modes track).
     static let cardFill: Color           = Color.primary.opacity(0.035)
-    static let mutedFill: Color          = Color(nsColor: .quaternarySystemFill)
     static let border: Color             = Color(nsColor: .separatorColor).opacity(0.4)
-    static let accentFillSubtle: Color   = Color.accentColor.opacity(0.10)
     static let accentBorderSubtle: Color = Color.accentColor.opacity(0.4)
 }
 
@@ -86,24 +80,7 @@ extension View {
         }
     }
 
-    /// Full-panel Liquid Glass surface for window-sized content areas
-    /// (settings panel body, RemapPicker sheet, etc.). Uses a rectangular
-    /// shape so the effect covers the whole region without a rounded edge
-    /// fighting the window chrome. Falls back to `.regularMaterial` so
-    /// pre-26 builds still get a translucent, System-Settings-flavoured
-    /// surface instead of a jarring flat fill.
-    @ViewBuilder
-    func liquidGlassPanel() -> some View {
-        if #available(macOS 26.0, *) {
-            self.background {
-                Rectangle().fill(.clear).glassEffect(.regular, in: Rectangle())
-            }
-        } else {
-            self.background(.regularMaterial)
-        }
-    }
-
-    /// Sheet-flavoured Liquid Glass — same effect as `.liquidGlassPanel()`
+    /// Sheet-flavoured Liquid Glass — a Liquid Glass surface
     /// but delivered through `.presentationBackground` so it actually
     /// replaces the sheet's default opaque material instead of stacking
     /// on top of it. Wrap this on the top-level view inside a `.sheet`.

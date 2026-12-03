@@ -10,7 +10,8 @@ set -euo pipefail
 
 CERT_NAME="BSK V3 X HS Dev"
 
-if security find-identity -v -p codesigning | grep -qi "$CERT_NAME"; then
+# No -v: it lists only trusted identities and hides self-signed ones.
+if security find-identity -p codesigning | grep -qi "$CERT_NAME"; then
     echo "✓ Certificate '$CERT_NAME' already exists in your keychain."
     exit 0
 fi

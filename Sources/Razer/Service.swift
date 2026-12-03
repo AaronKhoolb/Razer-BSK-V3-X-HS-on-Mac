@@ -4,7 +4,6 @@ import Foundation
 // survive mouse sleep and dongle replug.
 
 struct FirmwareVersion { let major: UInt8; let minor: UInt8; var string: String { "\(major).\(minor)" } }
-struct DPIRead         { let x: Int; let y: Int }
 struct DPIStagesRead   { let active: Int; let stages: [(index: Int, x: Int, y: Int)] }
 
 final class Service {
@@ -41,13 +40,6 @@ final class Service {
     // ─── Device mode ────────────────────────────────────────────────
     // See Razer.DeviceMode for why this matters: a mouse left in driver
     // mode by Synapse emits nothing macOS can see for buttons 4/5.
-
-    /// Read the mouse's current device mode. Returns nil when the firmware
-    /// answers with a byte outside the known set, rather than guessing.
-    func deviceMode(profile: RetryProfile = .full) async throws -> Razer.DeviceMode? {
-        let r = try await device.transact(Razer.deviceModeRead(), profile: profile)
-        return Razer.DeviceMode(rawValue: r.args[0])
-    }
 
     /// Raw mode byte — for logging an unrecognized value verbatim.
     func deviceModeRaw(profile: RetryProfile = .full) async throws -> UInt8 {
@@ -98,14 +90,6 @@ final class Service {
     }
     func setPollRate(_ hz: Int, profile: RetryProfile = .short) async throws {
         _ = try await device.transact(Razer.pollRateWrite(hz), profile: profile)
-    }
-
-    func dpi(profile: RetryProfile = .full) async throws -> DPIRead {
-        let r = try await device.transact(Razer.dpiRead(), profile: profile)
-        return DPIRead(
-            x: (Int(r.args[1]) << 8) | Int(r.args[2]),
-            y: (Int(r.args[3]) << 8) | Int(r.args[4])
-        )
     }
 
     func dpiStages(profile: RetryProfile = .full) async throws -> DPIStagesRead {
@@ -163,14 +147,6 @@ final class Service {
         let clamped = max(0, min(100, percent))
         let level = UInt8(clamped * 255 / 100)
         _ = try await device.transact(Razer.brightnessWrite(level, storage: storage), profile: profile)
-    }
-
-    /// Read current brightness on 0-100.
-    func brightnessPercent(profile: RetryProfile = .full) async throws -> Int {
-        let r = try await device.transact(Razer.brightnessRead(), profile: profile)
-        // Response arg[2] is the level (mirror of the write byte).
-        let level = Int(r.args[2])
-        return (level * 100) / 255
     }
 
     // ─── On-board button bindings ───────────────────────────────────

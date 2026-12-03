@@ -227,8 +227,6 @@ extension SystemHUD {
     }
 }
 
-// Backwards-compat alias — earlier call sites used `DPIStageHUD.shared.show(...)`.
-typealias DPIStageHUD = SystemHUD
 
 // ─── Content views ────────────────────────────────────────────────────
 

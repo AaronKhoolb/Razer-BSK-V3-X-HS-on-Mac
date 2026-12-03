@@ -144,9 +144,6 @@ final class Device: @unchecked Sendable {
         }
     }
 
-    var isPresent: Bool {
-        (IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>)?.isEmpty == false
-    }
 
     func transact(_ report: [UInt8], profile: RetryProfile) async throws -> Razer.Parsed {
         let token = CancelToken()

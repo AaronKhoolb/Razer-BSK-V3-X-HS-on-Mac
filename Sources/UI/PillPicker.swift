@@ -73,6 +73,12 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
         if c.controlSize != size { c.controlSize = size; c.invalidateIntrinsicContentSize() }
         context.coordinator.onSelect = { i in selection = values[i] }
         if c.segmentCount != labels.count { c.segmentCount = labels.count }
+        // Stage count (and with it the tray's segment width) can change
+        // while the view is alive; re-pin the widths on every update.
+        if let w = segmentWidth {
+            if c.segmentDistribution != .fit { c.segmentDistribution = .fit }
+            for i in 0..<labels.count where c.width(forSegment: i) != w { c.setWidth(w, forSegment: i) }
+        }
         for (i, l) in labels.enumerated() where c.label(forSegment: i) != l { c.setLabel(l, forSegment: i) }
         c.isEnabled = context.environment.isEnabled
         let idx = values.firstIndex(of: selection) ?? -1
@@ -80,13 +86,12 @@ private struct NativePill<T: Hashable>: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
+        // With fixed segment widths the intrinsic size is the drawn size:
+        // n × width plus the track inset (measured on macOS 27: 5 pt per
+        // segment, minus 1). Reporting anything else makes SwiftUI lay out
+        // a frame the control then overdraws.
         let size = nsView.intrinsicContentSize
-        // fillEqually ignores per-segment widths on macOS 27 and sizes to the
-        // widest label (~61 pt), so five segments overflowed the 300 pt
-        // popover. Pin the total width instead and let the control fill it.
-        let w: CGFloat
-        if let sw = segmentWidth { w = sw * CGFloat(labels.count) }
-        else { w = fill ? (proposal.width ?? size.width) : size.width }
+        let w = fill && segmentWidth == nil ? (proposal.width ?? size.width) : size.width
         return CGSize(width: w, height: size.height)
     }
 
@@ -147,24 +152,4 @@ private struct DrawnPill<T: Hashable>: View {
                 ? NSColor(white: 1, alpha: 0.22) : .white
         })
     }
-}
-
-/// Label on the left, small switch pinned to the right edge — the
-/// System Settings row layout. Plain `.switch` style on macOS puts the
-/// switch right after the label text instead.
-struct RowSwitchStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            configuration.label
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle("", isOn: configuration.$isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
-    }
-}
-
-extension ToggleStyle where Self == RowSwitchStyle {
-    static var rowSwitch: RowSwitchStyle { RowSwitchStyle() }
 }

@@ -63,17 +63,16 @@ final class DeviceController: ObservableObject {
     /// up firmware-driven changes made by the physical DPI cycle button on
     /// the mouse itself, which we have no other way to observe.
     private var lastStageReadAt: Date = .distantPast
-    private let stageReadTTL: TimeInterval = 10
     /// Faster ceiling used only when input activity taps `markAlive()`.
     /// The reconcile timer alone gates on `stageReconcileTTL` (1.5 s) and
     /// requires the panel to be visible; during gaming with the panel
     /// closed the physical DPI-cycle button would otherwise take up to
-    /// pumpBackgroundInterval (15 s) to surface, which kills the "instant
+    /// pumpBackgroundInterval (5 s) to surface, which kills the "instant
     /// HUD" feel. Piggybacking on input events keeps polling at zero
     /// while the mouse is idle and drops to ~0.7 s while it's in use.
     private let activityStageReconcileTTL: TimeInterval = 0.7
     /// One-in-flight guard for `reconcileActiveStage`. Foreground fast-poll
-    /// (1 s) and input-activity taps can both queue reconciles, and the
+    /// (1.5 s) and input-activity taps can both queue reconciles, and the
     /// Device queue serializes them — so without this flag, a mouse that's
     /// slow to answer builds a growing backlog of stale reads that all
     /// arrive back at once and repeatedly hammer the mouse.
@@ -83,7 +82,34 @@ final class DeviceController: ObservableObject {
     /// view) so it can be cancelled from device-lifecycle callbacks — e.g.
     /// we cancel it the moment the dongle goes away, so we don't try to
     /// finish writing to a mouse that's no longer there.
-    var autoApplyTask: Task<Void, Never>? = nil
+    ///
+    /// Always start it through `runAutoApply`, which clears the slot when the
+    /// task finishes. `syncFromHardware` and the probe's binding sync read
+    /// `autoApplyTask == nil` as "no user edit pending"; a finished task left
+    /// in the slot used to block both for the rest of the session.
+    private(set) var autoApplyTask: Task<Void, Never>? = nil
+    private var autoApplyGeneration = 0
+
+    /// Drop every queued vendor write: the debounced apply and both
+    /// lighting tasks. Used on profile switch, transport loss and sleep.
+    private func cancelPendingWrites() {
+        autoApplyTask?.cancel();     autoApplyTask = nil
+        lightingRAMTask?.cancel();   lightingRAMTask = nil
+        lightingFlashTask?.cancel(); lightingFlashTask = nil
+    }
+
+    /// Replace the pending apply with `body`. The slot empties itself when
+    /// `body` returns, unless a newer apply has taken it over by then.
+    func runAutoApply(_ body: @escaping @MainActor () async -> Void) {
+        autoApplyTask?.cancel()
+        autoApplyGeneration &+= 1
+        let generation = autoApplyGeneration
+        autoApplyTask = Task { [weak self] in
+            await body()
+            guard let self, self.autoApplyGeneration == generation else { return }
+            self.autoApplyTask = nil
+        }
+    }
 
     /// Interactive lighting task — writes to `.ram` on the mouse so the LED
     /// updates instantly without touching onboard flash. Rebuilt on every
@@ -116,12 +142,9 @@ final class DeviceController: ObservableObject {
     private var hotplugProbeTask: Task<Void, Never>? = nil
 
     // ─── Unified periodic pump ───────────────────────────────────────
-    // One Task replaces what used to be four overlapping timers:
-    //   • pollTimer                  (15 s dongle keep-alive)
-    //   • btBatteryTask              (30 s BT battery re-read loop)
-    //   • foregroundReconcileTask    (1.5 s DPI-stage reconcile while
-    //                                 the settings panel is visible)
-    //   • GATTBattery.refreshTimer   (120 s explicit GATT re-read)
+    // One Task does all periodic work: the dongle keep-alive, the BT
+    // battery re-read, the DPI-stage reconcile while the settings panel
+    // is visible, and the explicit GATT battery re-read.
     //
     // Cadence flips with panel visibility (see `pumpInterval`): fast
     // while the user is watching the panel and connected via the
@@ -207,13 +230,11 @@ final class DeviceController: ObservableObject {
         wireSleepWake()
         wireLightsOff()
         startPump()
-        // GATT feeds smoothed battery on every peripheral update, on any
-        // transport (dongle mode still gets updates if the mouse's BLE
-        // stack is paired in the background — harmless duplication with
-        // the vendor-protocol read; both call setSmoothedBattery which
-        // dedupes identical values).
+        // GATT feeds smoothed battery over Bluetooth only. On the dongle
+        // the vendor-protocol read is authoritative, and GATT is stopped
+        // whenever the connection leaves Bluetooth.
         gattBattery.onBattery = { [weak self] pct in
-            guard let self else { return }
+            guard let self, self.status.connection == .bluetooth else { return }
             self.setSmoothedBattery(pct)
         }
         // Firmware / serial coming from GATT's Device Information
@@ -408,9 +429,7 @@ final class DeviceController: ObservableObject {
 
         // Cancel in-flight tasks tied to the previous profile — their target
         // settings are stale the moment activeID flipped.
-        autoApplyTask?.cancel();     autoApplyTask = nil
-        lightingRAMTask?.cancel();   lightingRAMTask = nil
-        lightingFlashTask?.cancel(); lightingFlashTask = nil
+        cancelPendingWrites()
 
         // OS-level features (event tap) — cheap, always safe, transport-agnostic.
         // One call → one tap rebuild.
@@ -447,7 +466,7 @@ final class DeviceController: ObservableObject {
         // where the mouse's onboard state was already the target), no HID
         // writes actually fire. Over BT, `apply()` commits software-side and
         // no-ops the vendor writes.
-        autoApplyTask = Task { [weak self] in
+        runAutoApply { [weak self] in
             guard let self else { return }
             do {
                 try await self.apply(new)
@@ -533,7 +552,7 @@ final class DeviceController: ObservableObject {
     /// Called by `PanelController` on show/hide. Flips the pump between the
     /// foreground fast cadence (panel visible + dongle → 1.5 s so
     /// physical DPI-cycle button presses reflect live) and the background
-    /// baseline (panel closed → 15 s keep-alive only). Idempotent —
+    /// baseline (panel closed → 5 s keep-alive only). Idempotent —
     /// repeated calls with the same value are no-ops.
     func setPanelVisible(_ visible: Bool) {
         guard panelVisible != visible else { return }
@@ -545,8 +564,7 @@ final class DeviceController: ObservableObject {
     /// DPI stage / poll rate change from the menu bar popover. Shares the
     /// panel's debounce slot so a popover click and a panel edit can't race.
     func applyFromMenuBar(_ next: AppSettings) {
-        autoApplyTask?.cancel()
-        autoApplyTask = Task { [weak self] in
+        runAutoApply { [weak self] in
             guard let self else { return }
             try? await Task.sleep(nanoseconds: 120_000_000)
             if Task.isCancelled { return }
@@ -602,6 +620,7 @@ final class DeviceController: ObservableObject {
             if prev?.brightness != lighting.brightness {
                 try await service.setBrightnessPercent(lighting.brightness, storage: .onboard)
                 lastApplied?.lighting.brightness = lighting.brightness
+                lightsHeldOff = false
             }
             // RAM state is now consistent with flash — clear the cache so
             // any subsequent interactive drag can dedupe against a clean
@@ -627,6 +646,7 @@ final class DeviceController: ObservableObject {
             }
             if prev?.brightness != lighting.brightness {
                 try await service.setBrightnessPercent(lighting.brightness, storage: .ram)
+                lightsHeldOff = false
             }
             lastRAMLighting = lighting
         }
@@ -671,7 +691,7 @@ final class DeviceController: ObservableObject {
         }
         lastApplied?.dpi.activeStage = index
         // Push the reconcile TTL forward so the opportunistic hardware read
-        // doesn't fire in the next 10 s and re-check something we just wrote.
+        // doesn't immediately re-check something we just wrote.
         lastStageReadAt = Date()
         markAlive()
     }
@@ -775,6 +795,7 @@ final class DeviceController: ObservableObject {
             if brightChanged {
                 try await service.setBrightnessPercent(settings.lighting.brightness)
                 committed.lighting.brightness = settings.lighting.brightness
+                lightsHeldOff = false
             }
             if lightChanged || brightChanged { try await Task.sleep(nanoseconds: 200_000_000) }
             if dpiChanged {
@@ -897,24 +918,21 @@ final class DeviceController: ObservableObject {
     /// touched it; otherwise applyLighting's fast-path value on disk /
     /// status stays intact.
     private func mergeNonLighting(from src: AppSettings) {
-        SettingsStore.shared.updateActive { s in
-            s.dpi = src.dpi
-            s.pollRateHz = src.pollRateHz
-            s.idleMinutes = src.idleMinutes
-            s.buttons = src.buttons
-            s.scroll = src.scroll
-            s.hotspotOverrides = src.hotspotOverrides
-            s.calloutOverrides = src.calloutOverrides
-            s.lowBattery = src.lowBattery
-        }
-        status.settings.dpi = src.dpi
-        status.settings.pollRateHz = src.pollRateHz
-        status.settings.idleMinutes = src.idleMinutes
-        status.settings.buttons = src.buttons
-        status.settings.scroll = src.scroll
-        status.settings.hotspotOverrides = src.hotspotOverrides
-        status.settings.calloutOverrides = src.calloutOverrides
-        status.settings.lowBattery = src.lowBattery
+        SettingsStore.shared.updateActive { Self.copyNonLighting(from: src, into: &$0) }
+        Self.copyNonLighting(from: src, into: &status.settings)
+    }
+
+    /// The one list of every field except lighting. A new AppSettings field
+    /// goes here, and disk, status and lastApplied all pick it up.
+    private static func copyNonLighting(from src: AppSettings, into s: inout AppSettings) {
+        s.dpi = src.dpi
+        s.pollRateHz = src.pollRateHz
+        s.idleMinutes = src.idleMinutes
+        s.buttons = src.buttons
+        s.scroll = src.scroll
+        s.hotspotOverrides = src.hotspotOverrides
+        s.calloutOverrides = src.calloutOverrides
+        s.lowBattery = src.lowBattery
     }
 
     /// Same targeted-merge discipline for `lastApplied`. On both the
@@ -924,19 +942,13 @@ final class DeviceController: ObservableObject {
     /// `lastApplied` during our HID-write suspension window.
     private func mergeLastApplied(from src: AppSettings,
                                   lightChanged: Bool, brightChanged: Bool) {
-        if lastApplied == nil {
+        guard var la = lastApplied else {
             // First-time seed: nothing to preserve, take the whole snapshot.
             lastApplied = src
             return
         }
-        lastApplied?.dpi = src.dpi
-        lastApplied?.pollRateHz = src.pollRateHz
-        lastApplied?.idleMinutes = src.idleMinutes
-        lastApplied?.buttons = src.buttons
-        lastApplied?.scroll = src.scroll
-        lastApplied?.hotspotOverrides = src.hotspotOverrides
-        lastApplied?.calloutOverrides = src.calloutOverrides
-        lastApplied?.lowBattery = src.lowBattery
+        Self.copyNonLighting(from: src, into: &la)
+        lastApplied = la
         if lightChanged { lastApplied?.lighting.effect = src.lighting.effect }
         if brightChanged { lastApplied?.lighting.brightness = src.lighting.brightness }
     }
@@ -954,6 +966,9 @@ final class DeviceController: ObservableObject {
             // mouse that was just used on another host). Re-verify the
             // device-mode latch on the next probe.
             if kind != previousKind {
+                // GATT only serves Bluetooth. Left running, it reconnects
+                // every 30 s while the mouse is on the dongle or off.
+                if previousKind == .bluetooth { self.gattBattery.stop() }
                 self.checkedDeviceMode = false
                 // Another host (Synapse on Windows) may have rewritten the
                 // on-board bindings while we were away.
@@ -1017,6 +1032,9 @@ final class DeviceController: ObservableObject {
                 // dongle session is stale. Drop it so the next mid-drag RAM
                 // write actually reaches the wire instead of dedupe-skipping.
                 self.lastRAMLighting = nil
+                // Same for the switch-off-lighting latch: a reconnected
+                // mouse has its LED back on, so re-evaluate from scratch.
+                self.lightsHeldOff = false
                 // Cancel any prior hotplug-probe Task before spawning a new
                 // one — rapid dongle-cycling (VMware/Parallels claiming and
                 // releasing the device) would otherwise queue multiple
@@ -1038,7 +1056,7 @@ final class DeviceController: ObservableObject {
                     self?.applyActiveProfile(reason: "hotplug → dongle")
                 }
                 // Pump cadence depends on connection + panelVisible — the
-                // .dongle switch may promote us from background (15 s) to
+                // .dongle switch may promote us from background (5 s) to
                 // foreground (1.5 s) if the panel is open.
                 self.startPump()
             case .bluetooth:
@@ -1050,10 +1068,7 @@ final class DeviceController: ObservableObject {
                 self.status.firmware = nil
                 self.status.serial = nil
                 self.status.error = nil
-                self.autoApplyTask?.cancel()
-                self.autoApplyTask = nil
-                self.lightingRAMTask?.cancel(); self.lightingRAMTask = nil
-                self.lightingFlashTask?.cancel(); self.lightingFlashTask = nil
+                self.cancelPendingWrites()
                 self.hotplugProbeTask?.cancel()
                 self.hotplugProbeTask = nil
                 // Don't reset battery smoothing — the same window still
@@ -1074,7 +1089,7 @@ final class DeviceController: ObservableObject {
                 // toggle can drop it, so a refresh on every BT entry is
                 // the belt-and-suspenders play.
                 self.gattBattery.refresh()
-                // BT → 15 s background pump. Also cancels any leftover
+                // BT → 5 s background pump. Also cancels any leftover
                 // sleep from the previous transport.
                 self.startPump()
             case .none:
@@ -1084,10 +1099,7 @@ final class DeviceController: ObservableObject {
                 self.status.serial = nil
                 self.status.error = "Mouse disconnected"
                 // Cancel any pending debounced write — the mouse is gone.
-                self.autoApplyTask?.cancel()
-                self.autoApplyTask = nil
-                self.lightingRAMTask?.cancel(); self.lightingRAMTask = nil
-                self.lightingFlashTask?.cancel(); self.lightingFlashTask = nil
+                self.cancelPendingWrites()
                 self.hotplugProbeTask?.cancel()
                 self.hotplugProbeTask = nil
                 self.awakeDecayTask?.cancel()
@@ -1138,17 +1150,8 @@ final class DeviceController: ObservableObject {
                    && now.timeIntervalSince(self.lastProbeFailedAt) > self.probeFailureCooldown {
                     Task { await self.probe(profile: .short) }
                 }
-                // Pick up hardware-initiated DPI changes (physical DPI
-                // cycle button on the mouse) without needing the user to
-                // hit Refresh. Throttled — one read every stageReadTTL of
-                // active use, plus a `reconcileFailureCooldown` backoff
-                // if the vendor endpoint just went silent so we don't
-                // burn ~2–3 s of HID retry traffic per input event during
-                // a half-sleep window.
-                if now.timeIntervalSince(self.lastStageReadAt) > self.stageReadTTL
-                   && now.timeIntervalSince(self.lastReconcileFailedAt) > self.reconcileFailureCooldown {
-                    Task { await self.reconcileActiveStage() }
-                }
+                // Hardware-initiated DPI changes (the physical DPI button)
+                // are picked up by markAlive() above.
             case .bluetooth:
                 // BT: no vendor protocol, but a fresh IORegistry read on
                 // wake reflects the current AA level much faster than
@@ -1166,13 +1169,6 @@ final class DeviceController: ObservableObject {
         }
     }
 
-    /// Wake / sleep hook. When the Mac sleeps, the mouse's radio may
-    /// nap or the user may physically turn it off — either way, any
-    /// cached `awake=true` / battery reading is untrustworthy on wake.
-    /// On wake we flip awake=false + clear the battery pill so the tray
-    /// tells the truth ("Idle") until the next probe / GATT reading
-    /// actually confirms the mouse is answering. Also drops obsolete
-    /// in-flight tasks so we don't hammer the mouse the instant we wake.
     // ─── Switch off lighting (Synapse: display off / idle) ──────────
     //
     // Host-side in Synapse too ("Razer Synapse must be running"). The LED
@@ -1180,7 +1176,10 @@ final class DeviceController: ObservableObject {
     // so the stored brightness never changes.
 
     private var displayAsleep = false
-    /// Whether the LED is currently held off by this feature.
+    /// Whether the LED is currently held off by this feature. Every other
+    /// brightness write (lighting edits, apply(), reconnect) turns the LED
+    /// back on, so those paths reset this to false; the next timer tick
+    /// switches it off again if it should still be off.
     private var lightsHeldOff = false
     private var lightsOffTimer: Timer?
 
@@ -1192,7 +1191,23 @@ final class DeviceController: ObservableObject {
         nc.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.displayAsleep = false; self?.updateLightsOff() }
         }
-        // Idle check. Cheap: one CoreGraphics query every 2 s.
+        // The idle check needs a timer, but only while "off when idle" is on
+        // and the dongle is in use; otherwise the app stays fully asleep.
+        lightsOffWatch = status.$settings.map(\.lighting.offWhenIdle)
+            .combineLatest(status.$connection)
+            .removeDuplicates { $0 == $1 }
+            .sink { [weak self] idleOn, conn in
+                self?.setLightsOffTimer(running: idleOn && conn == .dongle)
+            }
+    }
+    private var lightsOffWatch: AnyCancellable?
+
+    private func setLightsOffTimer(running: Bool) {
+        if running == (lightsOffTimer != nil) { return }
+        lightsOffTimer?.invalidate()
+        lightsOffTimer = nil
+        guard running else { updateLightsOff(); return }
+        // Cheap: one CoreGraphics query every 2 s.
         lightsOffTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.updateLightsOff() }
         }
@@ -1241,6 +1256,13 @@ final class DeviceController: ObservableObject {
         }
     }
 
+    /// Wake / sleep hook. When the Mac sleeps, the mouse's radio may
+    /// nap or the user may physically turn it off — either way, any
+    /// cached `awake=true` / battery reading is untrustworthy on wake.
+    /// On wake we flip awake=false + clear the battery pill so the tray
+    /// tells the truth ("Idle") until the next probe / GATT reading
+    /// actually confirms the mouse is answering. Also drops obsolete
+    /// in-flight tasks so we don't hammer the mouse the instant we wake.
     private func wireSleepWake() {
         // Notification queue is `.main`, so these blocks run on the main
         // thread — but Swift concurrency can't infer that from an
@@ -1252,9 +1274,7 @@ final class DeviceController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 Log.info("workspace willSleep — cancelling in-flight tasks")
-                self.autoApplyTask?.cancel();      self.autoApplyTask = nil
-                self.lightingRAMTask?.cancel();    self.lightingRAMTask = nil
-                self.lightingFlashTask?.cancel();  self.lightingFlashTask = nil
+                self.cancelPendingWrites()
                 // Pump would otherwise sit inside its sleep the whole time
                 // the Mac naps and then fire immediately on wake against
                 // stale state — didWake restarts it explicitly.
@@ -1384,17 +1404,11 @@ final class DeviceController: ObservableObject {
 
     // ─── Unified periodic pump ───────────────────────────────────────
     //
-    // Single Task that replaces the old pollTimer (15 s dongle keepalive),
-    // btBatteryTask (30 s BT battery loop), foregroundReconcileTask
-    // (1.5 s panel-visible stage reconcile), and GATTBattery.refreshTimer
-    // (120 s explicit BLE battery re-read). Cadence is picked from
-    // `pumpInterval` — 1.5 s while the panel is open on the dongle,
-    // 15 s otherwise (BT, disconnected, or panel closed).
-    //
-    // Each tick dispatches based on connection + per-work-item TTL. This
-    // means most ticks are no-ops (matching the aggregate of what the old
-    // separate timers used to do): a foreground tick fires stage-reconcile
-    // every 1.5 s but only fires the dongle keepalive once every 10 ticks.
+    // Cadence is picked from `pumpInterval`: 1.5 s while the panel is open
+    // on the dongle, 5 s otherwise (BT, disconnected, or panel closed).
+    // Each tick dispatches on connection + per-work-item TTL, so most
+    // ticks are no-ops: a foreground tick reconciles the DPI stage every
+    // 1.5 s but sends the dongle keep-alive only every `dongleKeepaliveTTL`.
 
     /// Chosen cadence for the current state. Panel-visible + dongle is the
     /// only path that benefits from the fast cadence — BT with the panel
@@ -1606,15 +1620,16 @@ final class DeviceController: ObservableObject {
     private var firmwareBindingsOnMouse: [SlotKey: Razer.FnBinding] = [:]
     private var firmwareBindingsRead = false
 
+    /// Host-side key triggers for the planned bindings that have one.
+    private func hostTriggers(_ plan: [FirmwareBindings.Entry]) -> [MouseButton: KeyTrigger] {
+        Dictionary(uniqueKeysWithValues: plan.compactMap { e in e.hostTrigger.map { (e.button, $0) } })
+    }
+
     /// Push the button map into the mouse (Synapse's approach): actions the
     /// firmware can perform are written as on-board bindings, everything
     /// else is reset to the factory code and left to the event tap.
     /// Diff-based, so an unchanged map costs no HID traffic after the first
     /// read-back.
-    private func hostTriggers(_ plan: [FirmwareBindings.Entry]) -> [MouseButton: KeyTrigger] {
-        Dictionary(uniqueKeysWithValues: plan.compactMap { e in e.hostTrigger.map { (e.button, $0) } })
-    }
-
     private func syncFirmwareBindings(_ m: ButtonMappings, profile: RetryProfile) async throws {
         let plan = FirmwareBindings.plan(m)
         do {
@@ -1823,9 +1838,16 @@ final class DeviceController: ObservableObject {
             await ensureNormalDeviceMode(profile: profile)
             // First successful probe: pull the mouse's actual onboard state
             // into the UI so users see their real settings, not our defaults.
+            // Fresh install only: pull the mouse's on-board state so the
+            // first profile starts from the user's real settings. With a
+            // saved profile the Mac wins and applyActiveProfile pushes it;
+            // Refresh still imports from the mouse on request.
             if !syncedFromMouse {
-                await syncFromHardware(profile: profile)
-                syncedFromMouse = true
+                if SettingsStore.shared.loadedFromDisk {
+                    syncedFromMouse = true
+                } else {
+                    syncedFromMouse = await syncFromHardware(profile: profile)
+                }
             }
             if !firmwareBindingsRead, autoApplyTask == nil, !applyInFlight {
                 do {
@@ -1866,12 +1888,14 @@ final class DeviceController: ObservableObject {
     /// slider → apply(new) queues → first probe finishes → syncFromHardware
     /// reads OLD value from mouse → writes OLD back to disk. Phantom
     /// snap-back on first launch after cold plug.
-    private func syncFromHardware(profile: RetryProfile) async {
+    /// Returns true when the hardware values were committed.
+    @discardableResult
+    private func syncFromHardware(profile: RetryProfile) async -> Bool {
         // Any pending or in-flight user edit blocks the sync — pick it up
         // on the next probe once the user has settled.
         guard autoApplyTask == nil, !applyInFlight else {
             Log.info("syncFromHardware: skipping — user edit in flight")
-            return
+            return false
         }
         // Snapshot the active profile so a mid-flight profile switch can't
         // steer the imported hardware state into the wrong profile. When
@@ -1891,11 +1915,11 @@ final class DeviceController: ObservableObject {
             // would still land right on top of that edit.
             guard autoApplyTask == nil, !applyInFlight else {
                 Log.info("syncFromHardware: skipping commit — user began editing during read")
-                return
+                return false
             }
             guard SettingsStore.shared.file.activeID == intendedProfileID else {
                 Log.info("syncFromHardware: skipping commit — activeID moved during read")
-                return
+                return false
             }
 
             // Only overlay the specific fields we actually read, using an
@@ -1932,8 +1956,10 @@ final class DeviceController: ObservableObject {
             }
             let s = status.settings
             Log.info("synced settings from mouse: active=\(s.dpi.activeStage) count=\(s.dpi.stages.count) poll=\(s.pollRateHz)Hz idle=\(s.idleMinutes)m")
+            return true
         } catch {
             Log.warn("syncFromHardware failed: \(error)")
+            return false
         }
     }
 

@@ -43,8 +43,8 @@ final class Hotplug {
     /// mouse's BLE radio takes long naps (up to ~10 s) even when
     /// perfectly reachable and paired, so anything shorter turns the
     /// tray icon into a strobe light. Only mark the mouse truly gone
-    /// after 12 s of continuous absence — Hotplug.none is what tears
-    /// down GATT + BT battery polling, so we want to be sure.
+    /// after 12 s of continuous absence — leaving Bluetooth stops GATT
+    /// and BT battery polling, so we want to be sure.
     private let btDisconnectSettle: TimeInterval = 12.0
 
     init() {
@@ -189,9 +189,7 @@ final class Hotplug {
         guard isBT else { return false }
         let name = (IOHIDDeviceGetProperty(d, kIOHIDProductKey as CFString) as? String) ?? ""
         let manu = (IOHIDDeviceGetProperty(d, kIOHIDManufacturerKey as CFString) as? String) ?? ""
-        let combined = (name + " " + manu).lowercased()
-        return combined.contains("basilisk")
-            || combined.contains("bsk v3 x")
+        return Razer.matchesProductName(name + " " + manu)
     }
 
     private func armDebounce(target: ConnectionKind) {

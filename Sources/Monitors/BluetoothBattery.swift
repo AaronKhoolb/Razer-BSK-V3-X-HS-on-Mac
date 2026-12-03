@@ -75,9 +75,7 @@ enum BluetoothBattery {
             guard let dict = IOPSGetPowerSourceDescription(blob, src)?.takeUnretainedValue() as? [String: Any]
             else { continue }
             let name = (dict[kIOPSNameKey] as? String) ?? ""
-            let lower = name.lowercased()
-            guard lower.contains("basilisk") || lower.contains("bsk v3 x") || lower.contains("bsk-v3-x")
-            else { continue }
+            guard Razer.matchesProductName(name) else { continue }
             // Current Capacity here is already 0..100 for HID accessories.
             if let cap = dict[kIOPSCurrentCapacityKey] as? Int { return clamp(cap) }
             if let cap = (dict[kIOPSCurrentCapacityKey] as? NSNumber)?.intValue { return clamp(cap) }
@@ -271,8 +269,7 @@ enum BluetoothBattery {
         for k in nameKeys {
             if let name = IORegistryEntryCreateCFProperty(entry, k as CFString, kCFAllocatorDefault, 0)?
                 .takeRetainedValue() as? String {
-                let lower = name.lowercased()
-                if lower.contains("basilisk") || lower.contains("bsk v3 x") { return true }
+                if Razer.matchesProductName(name) { return true }
             }
         }
         return false

@@ -20,7 +20,6 @@ struct DPIStagesList: View {
 private struct DPIStageRow: View {
     let idx: Int
     @Binding var dpi: DPIConfig
-    @EnvironmentObject var controller: DeviceController
     @State private var xScrub: Int? = nil
     @State private var yScrub: Int? = nil
 
@@ -71,9 +70,11 @@ private struct DPIStageRow: View {
         .frame(minHeight: dpi.xyIndependent ? 64 : 44)
     }
 
+    /// Changing the draft is enough: MainView's auto-apply writes the new
+    /// stage to the mouse. A direct setActiveStage call here as well made two
+    /// HID writes per click that raced on `lastApplied`.
     private func activate() {
         dpi.activeStage = idx + 1
-        Task { try? await controller.setActiveStage(idx + 1) }
     }
     private func removeSelf() {
         // Defer to the next runloop tick — mutating `dpi.stages` inside
@@ -208,7 +209,8 @@ private struct DPIAxisEditor: View {
             return
         }
         let clamped = min(max(raw, 100), 18000)
-        let snapped = (clamped / 50) * 50
+        // Round to nearest like the slider and the clutch field do.
+        let snapped = Int((Double(clamped) / 50).rounded()) * 50
         // If the user typed the same value that's already there, no
         // need to re-commit (which would trigger an apply pipeline).
         if snapped != value {

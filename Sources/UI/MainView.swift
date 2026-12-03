@@ -30,21 +30,6 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .app:         return "gearshape"
         }
     }
-    /// Concise pane-header subtitle. Kept short — Synapse never explains
-    /// *why*, just names what's on the pane. See Localizable.strings for
-    /// the localized values (zh-Hans).
-    var subtitle: String {
-        switch self {
-        case .sensitivity: return "DPI stages"
-        case .reporting:   return "Polling rate"
-        case .scroll:      return "Wheel direction and smoothing"
-        case .buttons:     return "Button remap and turbo"
-        case .lighting:    return "Scroll wheel LED"
-        case .power:       return "Battery and idle sleep"
-        case .profile:     return "Auto-switch by focused app"
-        case .app:         return "App, device, and updates"
-        }
-    }
 
     /// True when this pane's writes require the 2.4 GHz dongle transport.
     /// Over Bluetooth these panes are shown but locked out — the Razer
@@ -235,8 +220,7 @@ struct MainView: View {
     /// controller so device-lifecycle callbacks can cancel it if the dongle
     /// disappears mid-write.
     private func scheduleAutoApply(_ next: AppSettings) {
-        controller.autoApplyTask?.cancel()
-        controller.autoApplyTask = Task { [weak controller] in
+        controller.runAutoApply { [weak controller] in
             guard let controller else { return }
             try? await Task.sleep(nanoseconds: 150_000_000)
             if Task.isCancelled { return }
@@ -320,7 +304,6 @@ struct MainView: View {
 private struct Sidebar: View {
     @Binding var selection: AppSection?
     @EnvironmentObject var status: Status
-    @ObservedObject private var store = SettingsStore.shared
 
     /// Sections the current transport can actually configure. Over BT the
     /// vendor-protocol panes (Sensitivity/Reporting/Lighting) are hidden
@@ -391,30 +374,43 @@ private struct Sidebar: View {
 
     @Namespace private var selectionNS
 
-    @ViewBuilder private func sectionRow(_ s: AppSection) -> some View {
-        let selected = (selection == s)
+    private func sectionRow(_ s: AppSection) -> some View {
+        NavRow(symbol: s.symbol, title: LocalizedStringKey(s.title),
+               selected: selection == s, namespace: selectionNS) { selection = s }
+    }
+}
+
+/// One row of a sidebar-style list (the panel's sections, the remap
+/// picker's categories): icon, title, and a grey highlight that slides
+/// between rows through the shared `namespace`.
+struct NavRow: View {
+    let symbol: String
+    let title: LocalizedStringKey
+    let selected: Bool
+    let namespace: Namespace.ID
+    let action: () -> Void
+
+    var body: some View {
         Button {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { selection = s }
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { action() }
         } label: {
             HStack(spacing: 9) {
-                Image(systemName: s.symbol)
+                Image(systemName: symbol)
                     .font(.system(size: 13))
                     .frame(width: 18, alignment: .center)
                     .foregroundStyle(.secondary)
-                Text(LocalizedStringKey(s.title))
-                    .font(.system(size: 13, weight: selected ? .medium : .regular))
+                Text(title)
+                    .font(.system(size: DS.fMediumBody, weight: selected ? .medium : .regular))
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 9)
             .frame(height: 30)
             .background {
-                // One highlight shared by all rows; matchedGeometryEffect
-                // slides it to the new row with a spring.
                 if selected {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color.primary.opacity(0.08))
-                        .matchedGeometryEffect(id: "sel", in: selectionNS)
+                        .matchedGeometryEffect(id: "sel", in: namespace)
                 }
             }
             .hoverHighlight(cornerRadius: 8, intensity: selected ? 0 : 0.04)

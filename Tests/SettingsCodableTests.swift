@@ -273,4 +273,29 @@ final class SettingsCodableTests: XCTestCase {
         XCTAssertEqual(keyCodes.count, 8)
         XCTAssertEqual(deviceFlags.count, 8)
     }
+
+    // MARK: - SettingsFile repair
+
+    /// A file whose activeID / defaultID point at no profile must come back
+    /// usable: active falls back to the first profile, default is dropped.
+    func testRepairFixesDanglingIDs() {
+        let a = Profile(id: UUID(), name: "A", settings: .defaults)
+        let b = Profile(id: UUID(), name: "B", settings: .defaults)
+        let f = SettingsFile(profiles: [a, b], activeID: UUID(), defaultID: UUID()).repaired()
+        XCTAssertEqual(f.activeID, a.id)
+        XCTAssertNil(f.defaultID)
+    }
+
+    func testRepairKeepsValidFile() {
+        let a = Profile(id: UUID(), name: "A", settings: .defaults)
+        let b = Profile(id: UUID(), name: "B", settings: .defaults)
+        let f = SettingsFile(profiles: [a, b], activeID: b.id, defaultID: a.id)
+        XCTAssertEqual(f.repaired(), f)
+    }
+
+    func testRepairCreatesProfileWhenEmpty() {
+        let f = SettingsFile(profiles: [], activeID: UUID()).repaired()
+        XCTAssertEqual(f.profiles.count, 1)
+        XCTAssertEqual(f.activeID, f.profiles[0].id)
+    }
 }
