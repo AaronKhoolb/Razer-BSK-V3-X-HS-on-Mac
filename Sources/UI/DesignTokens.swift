@@ -20,6 +20,8 @@ enum DS {
 
     // Palette (all through NSColor semantic names so light/dark modes track).
     static let cardFill: Color           = Color.primary.opacity(0.035)
+    /// Neutral fill for badges, chips and inactive dots.
+    static let mutedFill: Color          = Color(nsColor: .quaternarySystemFill)
     static let border: Color             = Color(nsColor: .separatorColor).opacity(0.4)
     static let accentBorderSubtle: Color = Color.accentColor.opacity(0.4)
 }

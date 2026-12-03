@@ -31,8 +31,8 @@ enum MouseButton: String, CaseIterable, Identifiable {
     }
 
     /// Left Click stays locked to its OS default to avoid bricking basic
-    /// clicking. Sensitivity-cycle is firmware-driven and never emits a HID
-    /// event we can intercept.
+    /// clicking. Everything else is remappable, the DPI button included
+    /// (through its on-board binding, or an F20 host trigger).
     var remappable: Bool {
         switch self {
         case .leftClick: return false

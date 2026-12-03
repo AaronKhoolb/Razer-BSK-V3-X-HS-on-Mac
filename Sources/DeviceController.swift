@@ -740,34 +740,13 @@ final class DeviceController: ObservableObject {
         // disk-persistence half of the write), so we skip it here to
         // avoid clobbering a concurrent lighting edit.
         guard status.connection == .dongle else {
-            guard SettingsStore.shared.file.activeID == intendedProfileID else {
-                Log.info("apply (BT): activeID moved mid-flight — skipping disk write to protect other profile")
-                return
-            }
-            mergeNonLighting(from: settings)
-            status.error = nil
-            // Can't write bindings without the dongle. Keep firmware
-            // ownership only where the mouse already holds the planned
-            // binding; the rest goes through the event tap until the next
-            // dongle connection syncs them.
-            if firmwareBindingsRead {
-                let onMouse = FirmwareBindings.normalPlan(settings.buttons)
-                    .filter { firmwareBindingsOnMouse[SlotKey(button: $0.button, layer: .normal)] == $0.binding }
-                let owned = onMouse.filter(\.firmwareOwned).map(\.button)
-                let triggers = onMouse
-                ButtonMap.shared.setFirmwareOwned(Set(owned), triggers: hostTriggers(triggers))
-            }
+            applyWithoutDongle(settings, intendedProfileID: intendedProfileID)
             return
         }
 
         let prev = lastApplied
-        let dpiChanged   = prev?.dpi != settings.dpi
-        let pollChanged  = prev?.pollRateHz != settings.pollRateHz
-        let idleChanged  = prev?.idleMinutes != settings.idleMinutes
-        let lightChanged = prev?.lighting.effect != settings.lighting.effect
-        let brightChanged = prev?.lighting.brightness != settings.lighting.brightness
-        let lowPowerChanged = prev?.lowBattery.lowPowerPercent != settings.lowBattery.lowPowerPercent
-        Log.info("apply Δ dpi=\(dpiChanged) poll=\(pollChanged) idle=\(idleChanged) light=\(lightChanged) bright=\(brightChanged) lowPower=\(lowPowerChanged)")
+        let delta = ApplyDelta(from: prev, to: settings)
+        Log.info("apply Δ dpi=\(delta.dpi) poll=\(delta.poll) idle=\(delta.idle) light=\(delta.light) bright=\(delta.bright) lowPower=\(delta.lowPower)")
 
         // Start committed from `lastApplied` — our record of what's actually
         // on the mouse right now — not from disk. Disk can lag behind
@@ -786,85 +765,11 @@ final class DeviceController: ObservableObject {
         // over the dongle path silently revert the user's threshold slider
         // to whatever lastApplied carried.
         committed.lowBattery = settings.lowBattery
-        if lowPowerChanged { committed.lowBattery.lowPowerPercent = prev?.lowBattery.lowPowerPercent ?? settings.lowBattery.lowPowerPercent }
+        if delta.lowPower { committed.lowBattery.lowPowerPercent = prev?.lowBattery.lowPowerPercent ?? settings.lowBattery.lowPowerPercent }
 
         do {
-            // Lighting first — LED effect timer restarts on each write, so
-            // any restart happens before we serialize DPI/poll/idle.
-            // Interactive lighting changes normally bypass this path entirely
-            // via MainView.scheduleLightingApply → applyLighting.
-            if lightChanged {
-                try await service.setLightingEffect(settings.lighting.effect)
-                committed.lighting.effect = settings.lighting.effect
-            }
-            if brightChanged {
-                try await service.setBrightnessPercent(settings.lighting.brightness)
-                committed.lighting.brightness = settings.lighting.brightness
-                lightsHeldOff = false
-            }
-            if lightChanged || brightChanged { try await Task.sleep(nanoseconds: 200_000_000) }
-            if dpiChanged {
-                try await service.setDPIStages(active: settings.dpi.activeStage,
-                                               stages: settings.dpi.stages.map { ($0.x, $0.y) })
-                committed.dpi = settings.dpi
-                // Push the reconcile TTL forward so an input-driven stage
-                // read that queues behind us can't return the pre-write
-                // stages and get written back to disk (dropping the user's
-                // edit). The applyInFlight guard also covers this — belt
-                // and suspenders.
-                lastStageReadAt = Date()
-                try await Task.sleep(nanoseconds: 200_000_000)
-            }
-            if pollChanged {
-                try await service.setPollRate(settings.pollRateHz)
-                committed.pollRateHz = settings.pollRateHz
-                try await Task.sleep(nanoseconds: 200_000_000)
-            }
-            try await syncFirmwareBindings(settings.buttons, profile: .short)
-            if lowPowerChanged {
-                try await service.setLowPowerPercent(settings.lowBattery.lowPowerPercent)
-                committed.lowBattery.lowPowerPercent = settings.lowBattery.lowPowerPercent
-            }
-            if idleChanged {
-                try await service.setIdleMinutes(settings.idleMinutes)
-                committed.idleMinutes = settings.idleMinutes
-                // Verify — some Razer firmwares silently drop idle writes.
-                if let readBack = try? await service.idleMinutes() {
-                    status.idleActual = readBack
-                }
-            }
-            // Targeted commit: only write the fields THIS apply is
-            // responsible for. Lighting fields are written by applyLighting
-            // via its own fast path — if the user made a lighting edit
-            // during our HID-write suspension window, the fast path may
-            // have already committed the fresh value. A full `$0 = committed`
-            // would then clobber that fresh value with our (stale)
-            // captured snapshot. Same reasoning for `status.settings`
-            // and `lastApplied`.
-            //
-            // Profile guard: if the active profile changed while our HID
-            // awaits were in flight, this payload belongs to a profile
-            // that is no longer the write target. Persist `lastApplied`
-            // (internal state, tracks what actually reached the mouse)
-            // but skip the disk / status writes — those would land in the
-            // wrong profile. The next apply against the now-active
-            // profile will run and correct the mouse from there.
-            let currentActive = SettingsStore.shared.file.activeID
-            if currentActive == intendedProfileID {
-                mergeNonLighting(from: committed)
-                if lightChanged {
-                    SettingsStore.shared.updateActive { $0.lighting.effect = committed.lighting.effect }
-                    status.settings.lighting.effect = committed.lighting.effect
-                }
-                if brightChanged {
-                    SettingsStore.shared.updateActive { $0.lighting.brightness = committed.lighting.brightness }
-                    status.settings.lighting.brightness = committed.lighting.brightness
-                }
-            } else {
-                Log.info("apply: activeID moved mid-flight (\(intendedProfileID) → \(currentActive)); skipping disk write, mouse now on new profile via applyActiveProfile")
-            }
-            mergeLastApplied(from: committed,
-                             lightChanged: lightChanged, brightChanged: brightChanged)
+            try await writeChangedFields(settings, delta, into: &committed)
+            commitApplied(committed, delta, intendedProfileID: intendedProfileID)
             status.error = nil
             markAlive()
         } catch is CancellationError {
@@ -874,7 +779,7 @@ final class DeviceController: ObservableObject {
             // actively dragging. Still push partial progress into
             // lastApplied so the next apply's delta is correct.
             mergeLastApplied(from: committed,
-                             lightChanged: lightChanged, brightChanged: brightChanged)
+                             lightChanged: delta.light, brightChanged: delta.bright)
             throw CancellationError()
         } catch DeviceError.noResponse {
             // HID feature-report round-trip timed out on every retry —
@@ -890,7 +795,7 @@ final class DeviceController: ObservableObject {
             // meantime — otherwise this profile's settings would land on
             // the currently-active profile's disk row via mergeNonLighting.
             mergeLastApplied(from: committed,
-                             lightChanged: lightChanged, brightChanged: brightChanged)
+                             lightChanged: delta.light, brightChanged: delta.bright)
             pendingApply = (id: intendedProfileID, settings: settings)
             Log.info("apply deferred: HID contention (noResponse); will retry on next wake")
             // Return normally so the debounced scheduleAutoApply caller
@@ -904,16 +809,140 @@ final class DeviceController: ObservableObject {
             // hardware get re-persisted to disk on the next successful
             // apply (or on relaunch when syncFromHardware re-reads them).
             mergeLastApplied(from: committed,
-                             lightChanged: lightChanged, brightChanged: brightChanged)
+                             lightChanged: delta.light, brightChanged: delta.bright)
             status.error = String(describing: error)
             Log.error("apply failed at partial commit: \(error)")
             throw error
         }
         // Only re-probe when something actually shipped — otherwise the
         // battery-percent readout ticks needlessly and can wake the mouse.
-        if dpiChanged || pollChanged || idleChanged || lightChanged || brightChanged || lowPowerChanged {
+        if delta.any {
             await probe(profile: .short)
         }
+    }
+
+    /// Which HID-backed fields differ between what the mouse holds and the
+    /// target. A nil `prev` (fresh connection) marks every field changed.
+    private struct ApplyDelta {
+        let dpi, poll, idle, light, bright, lowPower: Bool
+        init(from prev: AppSettings?, to s: AppSettings) {
+            dpi = prev?.dpi != s.dpi
+            poll = prev?.pollRateHz != s.pollRateHz
+            idle = prev?.idleMinutes != s.idleMinutes
+            light = prev?.lighting.effect != s.lighting.effect
+            bright = prev?.lighting.brightness != s.lighting.brightness
+            lowPower = prev?.lowBattery.lowPowerPercent != s.lowBattery.lowPowerPercent
+        }
+        var any: Bool { dpi || poll || idle || light || bright || lowPower }
+    }
+
+    /// apply() over Bluetooth or with no mouse: vendor writes can't reach
+    /// it, so commit the software-side fields and stop. Lighting is
+    /// committed by applyLighting's own path, so it's left alone here.
+    private func applyWithoutDongle(_ settings: AppSettings, intendedProfileID: UUID) {
+        guard SettingsStore.shared.file.activeID == intendedProfileID else {
+            Log.info("apply (BT): activeID moved mid-flight — skipping disk write to protect other profile")
+            return
+        }
+        mergeNonLighting(from: settings)
+        status.error = nil
+        // Can't write bindings without the dongle. Keep firmware
+        // ownership only where the mouse already holds the planned
+        // binding; the rest goes through the event tap until the next
+        // dongle connection syncs them.
+        if firmwareBindingsRead {
+            let onMouse = FirmwareBindings.normalPlan(settings.buttons)
+                .filter { firmwareBindingsOnMouse[SlotKey(button: $0.button, layer: .normal)] == $0.binding }
+            let owned = onMouse.filter(\.firmwareOwned).map(\.button)
+            ButtonMap.shared.setFirmwareOwned(Set(owned), triggers: hostTriggers(onMouse))
+        }
+    }
+
+    /// The HID write sequence of apply(). Each field that reached the mouse
+    /// is copied into `committed` as it lands, so a throw part-way leaves
+    /// `committed` describing exactly what the mouse now holds.
+    private func writeChangedFields(_ settings: AppSettings, _ delta: ApplyDelta,
+                                    into committed: inout AppSettings) async throws {
+        // Lighting first — LED effect timer restarts on each write, so
+        // any restart happens before we serialize DPI/poll/idle.
+        // Interactive lighting changes normally bypass this path entirely
+        // via MainView.scheduleLightingApply → applyLighting.
+        if delta.light {
+            try await service.setLightingEffect(settings.lighting.effect)
+            committed.lighting.effect = settings.lighting.effect
+        }
+        if delta.bright {
+            try await service.setBrightnessPercent(settings.lighting.brightness)
+            committed.lighting.brightness = settings.lighting.brightness
+            lightsHeldOff = false
+        }
+        if delta.light || delta.bright { try await Task.sleep(nanoseconds: 200_000_000) }
+        if delta.dpi {
+            try await service.setDPIStages(active: settings.dpi.activeStage,
+                                           stages: settings.dpi.stages.map { ($0.x, $0.y) })
+            committed.dpi = settings.dpi
+            // Push the reconcile TTL forward so an input-driven stage
+            // read that queues behind us can't return the pre-write
+            // stages and get written back to disk (dropping the user's
+            // edit). The applyInFlight guard also covers this — belt
+            // and suspenders.
+            lastStageReadAt = Date()
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        if delta.poll {
+            try await service.setPollRate(settings.pollRateHz)
+            committed.pollRateHz = settings.pollRateHz
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        try await syncFirmwareBindings(settings.buttons, profile: .short)
+        if delta.lowPower {
+            try await service.setLowPowerPercent(settings.lowBattery.lowPowerPercent)
+            committed.lowBattery.lowPowerPercent = settings.lowBattery.lowPowerPercent
+        }
+        if delta.idle {
+            try await service.setIdleMinutes(settings.idleMinutes)
+            committed.idleMinutes = settings.idleMinutes
+            // Verify — some Razer firmwares silently drop idle writes.
+            if let readBack = try? await service.idleMinutes() {
+                status.idleActual = readBack
+            }
+        }
+    }
+
+    /// Success half of apply(): persist what reached the mouse.
+    private func commitApplied(_ committed: AppSettings, _ delta: ApplyDelta, intendedProfileID: UUID) {
+        // Targeted commit: only write the fields THIS apply is
+        // responsible for. Lighting fields are written by applyLighting
+        // via its own fast path — if the user made a lighting edit
+        // during our HID-write suspension window, the fast path may
+        // have already committed the fresh value. A full `$0 = committed`
+        // would then clobber that fresh value with our (stale)
+        // captured snapshot. Same reasoning for `status.settings`
+        // and `lastApplied`.
+        //
+        // Profile guard: if the active profile changed while our HID
+        // awaits were in flight, this payload belongs to a profile
+        // that is no longer the write target. Persist `lastApplied`
+        // (internal state, tracks what actually reached the mouse)
+        // but skip the disk / status writes — those would land in the
+        // wrong profile. The next apply against the now-active
+        // profile will run and correct the mouse from there.
+        let currentActive = SettingsStore.shared.file.activeID
+        if currentActive == intendedProfileID {
+            mergeNonLighting(from: committed)
+            if delta.light {
+                SettingsStore.shared.updateActive { $0.lighting.effect = committed.lighting.effect }
+                status.settings.lighting.effect = committed.lighting.effect
+            }
+            if delta.bright {
+                SettingsStore.shared.updateActive { $0.lighting.brightness = committed.lighting.brightness }
+                status.settings.lighting.brightness = committed.lighting.brightness
+            }
+        } else {
+            Log.info("apply: activeID moved mid-flight (\(intendedProfileID) → \(currentActive)); skipping disk write, mouse now on new profile via applyActiveProfile")
+        }
+        mergeLastApplied(from: committed,
+                         lightChanged: delta.light, brightChanged: delta.bright)
     }
 
     /// Merge every non-lighting field from `src` into disk + status.
@@ -1004,130 +1033,141 @@ final class DeviceController: ObservableObject {
                 }
             }
             switch kind {
-            case .dongle:
-                self.status.error = nil
-                // Entering .dongle after a period of absence — cached
-                // awake/battery from the previous transport (or previous
-                // session before the mouse was toggled off) is untrustworthy.
-                // Clear until the probe below confirms fresh state, so the
-                // tray shows "Idle" instead of a stale "awake + last known
-                // 87%" while the mouse might actually be powered off.
-                self.status.awake = false
-                self.status.battery = nil
-                self.batterySmoother.reset()
-                // The first battery read after this transition should
-                // seed the low-battery watcher silently (see
-                // `seedLowBatteryWatcher`). Otherwise a mouse that
-                // drained during a period we weren't observing would
-                // fire a spurious "you just dropped below threshold"
-                // HUD on reconnect.
-                self.needsLowBatterySeed = true
-                // Disk is authoritative once we've done the initial import.
-                // Do NOT clear `syncedFromMouse` — that would let the next
-                // probe silently overwrite the Mac profile with whatever the
-                // mouse currently holds (which may be what Windows Synapse
-                // last wrote, or a factory-reset default).
-                // Clear `lastApplied` so the next user edit pushes every
-                // field fresh, ensuring the mouse ends up matching disk even
-                // if it drifted while unplugged. The user can also hit
-                // Refresh explicitly to import hardware state on purpose.
-                self.lastApplied = nil
-                // Onboard RAM state resets when the mouse loses power to the
-                // dongle radio, so a lastRAMLighting anchor from the previous
-                // dongle session is stale. Drop it so the next mid-drag RAM
-                // write actually reaches the wire instead of dedupe-skipping.
-                self.lastRAMLighting = nil
-                // Same for the switch-off-lighting latch: a reconnected
-                // mouse has its LED back on, so re-evaluate from scratch.
-                self.lightsHeldOff = false
-                // Cancel any prior hotplug-probe Task before spawning a new
-                // one — rapid dongle-cycling (VMware/Parallels claiming and
-                // releasing the device) would otherwise queue multiple
-                // sleeping Tasks and each would probe against whatever
-                // state the controller has moved to by the time they wake.
-                self.hotplugProbeTask?.cancel()
-                self.hotplugProbeTask = Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: 100_000_000)
-                    if Task.isCancelled { return }
-                    await self?.probe(profile: .short)
-                    if Task.isCancelled { return }
-                    // Make-up push for any profile switch that happened while
-                    // we were on BT / offline — vendor writes weren't reachable
-                    // then, so hardware is stuck on the previous profile's
-                    // onboard values. apply() is delta-based against
-                    // lastApplied (cleared above), so first-plug scenarios where
-                    // syncFromHardware just imported hw into the active profile
-                    // become an all-zero-diff noop.
-                    self?.applyActiveProfile(reason: "hotplug → dongle")
-                }
-                // Pump cadence depends on connection + panelVisible — the
-                // .dongle switch may promote us from background (5 s) to
-                // foreground (1.5 s) if the panel is open.
-                self.startPump()
-            case .bluetooth:
-                // Firmware / serial come from Razer's vendor protocol and
-                // aren't reachable over BT — clear them. Battery *is*
-                // reachable: macOS exposes it in the IORegistry (populated
-                // from the device's HID battery report / GATT Battery
-                // Service), so we start a periodic reader below.
-                self.status.firmware = nil
-                self.status.serial = nil
-                self.status.error = nil
-                self.cancelPendingWrites()
-                self.hotplugProbeTask?.cancel()
-                self.hotplugProbeTask = nil
-                // Don't reset battery smoothing — the same window still
-                // makes sense over BT (AA voltage recovery is a property
-                // of the cell, not the transport).
-                // Same silent-seed rationale as the .dongle branch: the
-                // first BT battery read after (re)pair could be lower
-                // than what we last saw, but the drop didn't happen
-                // just now.
-                self.needsLowBatterySeed = true
-                // Immediate first read: pump handles the recurring 30 s
-                // cadence, but the user shouldn't have to wait a full
-                // interval to see the pill light up on hotplug.
-                self.pollBluetoothBattery()
-                self.lastBTBatteryPollAt = Date()
-                // Kick GATT to (re)discover the peripheral — subscription
-                // survives most session transitions but a paired-off/on
-                // toggle can drop it, so a refresh on every BT entry is
-                // the belt-and-suspenders play.
-                self.gattBattery.refresh()
-                // BT → 5 s background pump. Also cancels any leftover
-                // sleep from the previous transport.
-                self.startPump()
-            case .none:
-                self.status.awake = false
-                self.status.battery = nil
-                self.status.firmware = nil
-                self.status.serial = nil
-                self.status.error = "Mouse disconnected"
-                // Cancel any pending debounced write — the mouse is gone.
-                self.cancelPendingWrites()
-                self.hotplugProbeTask?.cancel()
-                self.hotplugProbeTask = nil
-                self.awakeDecayTask?.cancel()
-                self.awakeDecayTask = nil
-                // Reset battery smoothing window AND the anchor so a
-                // replaced battery reads fresh instead of being clamped to
-                // the previous minimum + upward-step cap.
-                self.batterySmoother.reset()
-                // We've lost the reading — clear watcher latches so a
-                // reconnect starts from a clean slate. The next reading
-                // will be seeded via `needsLowBatterySeed` (set on the
-                // .dongle / .bluetooth branches above).
-                self.lowBatteryWatcher.resetLatches()
-                self.lastDimmedBrightness = nil
-                self.needsLowBatterySeed = true
-                // Mouse is unreachable — cached RAM anchor is meaningless.
-                self.lastRAMLighting = nil
-                // Pump keeps running (it self-idles when connection == .none)
-                // but a restart flushes any in-flight sleep so it takes the
-                // background cadence immediately.
-                self.startPump()
+            case .dongle:    self.enterDongle()
+            case .bluetooth: self.enterBluetooth()
+            case .none:      self.enterNone()
             }
         }
+    }
+
+    // Per-transport halves of the hotplug handler.
+
+    private func enterDongle() {
+        status.error = nil
+        // Entering .dongle after a period of absence — cached
+        // awake/battery from the previous transport (or previous
+        // session before the mouse was toggled off) is untrustworthy.
+        // Clear until the probe below confirms fresh state, so the
+        // tray shows "Idle" instead of a stale "awake + last known
+        // 87%" while the mouse might actually be powered off.
+        status.awake = false
+        status.battery = nil
+        batterySmoother.reset()
+        // The first battery read after this transition should
+        // seed the low-battery watcher silently (see
+        // `seedLowBatteryWatcher`). Otherwise a mouse that
+        // drained during a period we weren't observing would
+        // fire a spurious "you just dropped below threshold"
+        // HUD on reconnect.
+        needsLowBatterySeed = true
+        // Disk is authoritative once we've done the initial import.
+        // Do NOT clear `syncedFromMouse` — that would let the next
+        // probe silently overwrite the Mac profile with whatever the
+        // mouse currently holds (which may be what Windows Synapse
+        // last wrote, or a factory-reset default).
+        // Clear `lastApplied` so the next user edit pushes every
+        // field fresh, ensuring the mouse ends up matching disk even
+        // if it drifted while unplugged. The user can also hit
+        // Refresh explicitly to import hardware state on purpose.
+        lastApplied = nil
+        // Onboard RAM state resets when the mouse loses power to the
+        // dongle radio, so a lastRAMLighting anchor from the previous
+        // dongle session is stale. Drop it so the next mid-drag RAM
+        // write actually reaches the wire instead of dedupe-skipping.
+        lastRAMLighting = nil
+        // Same for the switch-off-lighting latch: a reconnected
+        // mouse has its LED back on, so re-evaluate from scratch.
+        lightsHeldOff = false
+        // Cancel any prior hotplug-probe Task before spawning a new
+        // one — rapid dongle-cycling (VMware/Parallels claiming and
+        // releasing the device) would otherwise queue multiple
+        // sleeping Tasks and each would probe against whatever
+        // state the controller has moved to by the time they wake.
+        hotplugProbeTask?.cancel()
+        hotplugProbeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if Task.isCancelled { return }
+            await self?.probe(profile: .short)
+            if Task.isCancelled { return }
+            // Make-up push for any profile switch that happened while
+            // we were on BT / offline — vendor writes weren't reachable
+            // then, so hardware is stuck on the previous profile's
+            // onboard values. apply() is delta-based against
+            // lastApplied (cleared above), so first-plug scenarios where
+            // syncFromHardware just imported hw into the active profile
+            // become an all-zero-diff noop.
+            self?.applyActiveProfile(reason: "hotplug → dongle")
+        }
+        // Pump cadence depends on connection + panelVisible — the
+        // .dongle switch may promote us from background (5 s) to
+        // foreground (1.5 s) if the panel is open.
+        startPump()
+    }
+
+    private func enterBluetooth() {
+        // Firmware / serial come from Razer's vendor protocol and
+        // aren't reachable over BT — clear them. Battery *is*
+        // reachable: macOS exposes it in the IORegistry (populated
+        // from the device's HID battery report / GATT Battery
+        // Service), so we start a periodic reader below.
+        status.firmware = nil
+        status.serial = nil
+        status.error = nil
+        cancelPendingWrites()
+        hotplugProbeTask?.cancel()
+        hotplugProbeTask = nil
+        // Don't reset battery smoothing — the same window still
+        // makes sense over BT (AA voltage recovery is a property
+        // of the cell, not the transport).
+        // Same silent-seed rationale as the .dongle branch: the
+        // first BT battery read after (re)pair could be lower
+        // than what we last saw, but the drop didn't happen
+        // just now.
+        needsLowBatterySeed = true
+        // Immediate first read: pump handles the recurring 30 s
+        // cadence, but the user shouldn't have to wait a full
+        // interval to see the pill light up on hotplug.
+        pollBluetoothBattery()
+        lastBTBatteryPollAt = Date()
+        // Kick GATT to (re)discover the peripheral — subscription
+        // survives most session transitions but a paired-off/on
+        // toggle can drop it, so a refresh on every BT entry is
+        // the belt-and-suspenders play.
+        gattBattery.refresh()
+        // BT → 5 s background pump. Also cancels any leftover
+        // sleep from the previous transport.
+        startPump()
+    }
+
+    private func enterNone() {
+        status.awake = false
+        status.battery = nil
+        status.firmware = nil
+        status.serial = nil
+        status.error = "Mouse disconnected"
+        // Cancel any pending debounced write — the mouse is gone.
+        cancelPendingWrites()
+        hotplugProbeTask?.cancel()
+        hotplugProbeTask = nil
+        awakeDecayTask?.cancel()
+        awakeDecayTask = nil
+        // Reset battery smoothing window AND the anchor so a
+        // replaced battery reads fresh instead of being clamped to
+        // the previous minimum + upward-step cap.
+        batterySmoother.reset()
+        // We've lost the reading — clear watcher latches so a
+        // reconnect starts from a clean slate. The next reading
+        // will be seeded via `needsLowBatterySeed` (set on the
+        // .dongle / .bluetooth branches above).
+        lowBatteryWatcher.resetLatches()
+        lastDimmedBrightness = nil
+        needsLowBatterySeed = true
+        // Mouse is unreachable — cached RAM anchor is meaningless.
+        lastRAMLighting = nil
+        // Pump keeps running (it self-idles when connection == .none)
+        // but a restart flushes any in-flight sleep so it takes the
+        // background cadence immediately.
+        startPump()
     }
 
     private func wireInput() {
@@ -1808,7 +1848,7 @@ final class DeviceController: ObservableObject {
         let doesWork = status.firmware == nil || status.serial == nil
             || willReadBattery || !checkedDeviceMode || !syncedFromMouse
         if doesWork {
-            Log.info("probe: begin (profile=\(profile.attempts) attempts, requested=\(requestedProfile.attempts))")
+            Log.info("probe: begin (profile=\(profile.maxRetryOut) attempts, requested=\(requestedProfile.maxRetryOut))")
         } else {
             Log.debug(.hid, "probe: begin (no-op — nothing stale)")
         }
@@ -1973,9 +2013,6 @@ final class DeviceController: ObservableObject {
     /// tests without spinning up the whole HID stack. See
     /// `BatterySmoother` for the rule set.
     private var batterySmoother = BatterySmoother()
-    private func smoothBattery(_ pct: Int) -> Int {
-        batterySmoother.smooth(pct)
-    }
 
     // ─── Low-battery ─────────────────────────────────────────────────
     //
@@ -2006,10 +2043,10 @@ final class DeviceController: ObservableObject {
     private var needsLowBatterySeed: Bool = true
 
     /// Batched smooth + threshold check. Every caller that would have
-    /// written `status.battery = smoothBattery(pct)` routes through here
+    /// written `status.battery = batterySmoother.smooth(pct)` routes through here
     /// so the alert / auto-dim behaviour rides on one code path.
     private func setSmoothedBattery(_ raw: Int) {
-        let display = smoothBattery(raw)
+        let display = batterySmoother.smooth(raw)
         if status.battery != display {
             Log.info("battery: \(status.battery.map { "\($0)%" } ?? "nil") → \(display)% (raw=\(raw)%)")
             status.battery = display
@@ -2139,7 +2176,7 @@ final class DeviceController: ObservableObject {
             // ceiling are normal. Never overwrite a *real* pre-existing
             // error (permission revoke, I/O fault): only clear the field
             // when what's there looks like a stale sleep hint.
-            if profile.attempts > RetryProfile.short.attempts && !recentInput {
+            if profile.maxRetryOut > RetryProfile.short.maxRetryOut && !recentInput {
                 status.error = String(describing: e)
             } else if let existing = status.error,
                       existing.contains("asleep") || existing.contains("unreachable") {
@@ -2148,7 +2185,7 @@ final class DeviceController: ObservableObject {
             // Log even though it's expected during radio nap — silence
             // here was what made "battery reads went dark" invisible
             // in prior debugging rounds.
-            Log.info("probe: noResponse (recentInput=\(recentInput) attempts=\(profile.attempts) awake=\(status.awake))")
+            Log.info("probe: noResponse (recentInput=\(recentInput) attempts=\(profile.maxRetryOut) awake=\(status.awake))")
         case .notPermitted:
             status.error = String(describing: e)
             Log.warn("probe: \(e)")

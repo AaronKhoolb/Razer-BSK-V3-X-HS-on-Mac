@@ -31,7 +31,7 @@ private struct KeyBadge: View {
         .padding(.horizontal, 6).padding(.vertical, 2)
         .background(
             RoundedRectangle(cornerRadius: 4)
-                .fill(Color(nsColor: .quaternarySystemFill))
+                .fill(DS.mutedFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 4)

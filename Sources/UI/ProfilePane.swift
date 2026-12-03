@@ -332,11 +332,7 @@ struct ProfilePane: View {
     }
 }
 
-// ─── Rename sheet (Profile pane's own copy) ─────────────────────────
-//
-// The one in MainView.swift is `private` so we can't reach it. Duplicate
-// here — it's ~15 lines and giving the two panes their own sheets keeps
-// scoping simple (no cross-file `internal` leak on a tiny detail).
+// ─── Rename sheet ────────────────────────────────────────────────────
 
 private struct RenameProfileSheet: View {
     @Binding var name: String

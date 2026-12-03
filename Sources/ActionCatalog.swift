@@ -76,14 +76,14 @@ enum SensitivityAction: Codable, Equatable, Hashable {
 // ─── Extended synthetic mouse actions ────────────────────────────────
 
 // ─── Turbo (rate-fire) ────────────────────────────────────────────────
-// When Turbo is enabled on a button, holding it fires its mapped action
-// at `rate` times per second until released. Useful for gaming keybinds
-// or clicking through repetitive UI.
+// When Turbo is enabled on a button, holding it repeats its mapped action
+// `rate` times per second until released. Firmware-only: the rate is
+// written into the button's on-board binding, so only actions the
+// firmware can perform can have turbo.
 
 struct TurboSettings: Codable, Equatable {
     var enabled: Bool
-    /// Repetitions per second. Real Razer Synapse allows 1-30. Higher is
-    /// possible but macOS caps event injection somewhere around 60 Hz.
+    /// Repetitions per second, 1-30 as in Synapse.
     var rate: Int
 
     static let disabled = TurboSettings(enabled: false, rate: 15)

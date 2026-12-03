@@ -4,30 +4,6 @@ import IOKit
 import IOKit.hid
 import Carbon.HIToolbox
 
-/// Fires `onActivity` whenever the user is interacting with a mouse.
-///
-/// Uses two independent signal sources so a permission gap on one doesn't
-/// blind us to the other:
-///
-/// 1. **`IOHIDManager` value callbacks** (primary) — matches any Razer or
-///    "Basilisk V3 X" HID device and fires on every input value change
-///    (movement, buttons, wheel). Precise: we know it was our device.
-///    Requires *Input Monitoring* TCC — silently no-ops without it, which
-///    is exactly what happens after every rebuild of a self-signed app.
-///
-/// 2. **`NSEvent` global monitor** (backup) — fires on mouse clicks and
-///    discrete-wheel events system-wide. Does NOT require any TCC
-///    permission for mouse events. Can't tell which physical device
-///    generated the event, but if a Basilisk is currently paired and
-///    someone is clicking, it's overwhelmingly likely them. This is the
-///    signal that keeps the tray icon honest over Bluetooth after a
-///    rebuild has reset Input Monitoring trust.
-///
-/// The two signals both call `onActivity`; `DeviceController.markAlive()`
-/// is idempotent so double-firing is free. The NSEvent path is
-/// throttled to 500 ms to avoid a mouseMoved firehose (we don't listen
-/// for mouseMoved but future changes here shouldn't accidentally let it
-/// through).
 /// Records that the Basilisk itself just emitted a keyboard-page HID event.
 ///
 /// A CGEventTap cannot tell which physical device produced a `keyDown` /
@@ -66,35 +42,19 @@ enum MouseKeyboardEcho {
         return lastUsage == want
     }
 
-    /// HID keyboard usage for a macOS virtual keycode, for the keys a Synapse
-    /// remap actually produces (modifiers + function row). Returns nil for
-    /// anything not in the table so matching falls back to "any recent key
-    /// from the mouse" rather than silently refusing to match.
+    /// HID keyboard usage for a macOS virtual keycode. Returns nil for keys
+    /// outside the table so matching falls back to "any recent key from the
+    /// mouse" rather than silently refusing to match.
     static func hidUsage(forKeyCode code: UInt16) -> UInt32? {
-        switch Int(code) {
-        case kVK_Control:      return 0xE0
-        case kVK_Shift:        return 0xE1
-        case kVK_Option:       return 0xE2
-        case kVK_Command:      return 0xE3
-        case kVK_RightControl: return 0xE4
-        case kVK_RightShift:   return 0xE5
-        case kVK_RightOption:  return 0xE6
-        case kVK_RightCommand: return 0xE7
-        case kVK_F1:  return 0x3A;  case kVK_F2:  return 0x3B
-        case kVK_F3:  return 0x3C;  case kVK_F4:  return 0x3D
-        case kVK_F5:  return 0x3E;  case kVK_F6:  return 0x3F
-        case kVK_F7:  return 0x40;  case kVK_F8:  return 0x41
-        case kVK_F9:  return 0x42;  case kVK_F10: return 0x43
-        case kVK_F11: return 0x44;  case kVK_F12: return 0x45
-        case kVK_F13: return 0x68;  case kVK_F14: return 0x69
-        case kVK_F15: return 0x6A;  case kVK_F16: return 0x6B
-        case kVK_F17: return 0x6C;  case kVK_F18: return 0x6D
-        case kVK_F19: return 0x6E;  case kVK_F20: return 0x6F
-        default: return nil
-        }
+        Razer.hidUsage(forMacKeyCode: code).map(UInt32.init)
     }
 }
 
+/// Fires `onActivity` whenever the Basilisk sends input (movement, buttons,
+/// wheel). Source: an `IOHIDManager` matched to the mouse's dongle and
+/// Bluetooth VID/PIDs, so other mice and the trackpad never count. Needs
+/// Input Monitoring; without it nothing fires, and the permissions card says
+/// why. Bursts are coalesced before hopping to the main thread.
 final class InputActivity {
     var onActivity: (() -> Void)?
 
@@ -114,8 +74,7 @@ final class InputActivity {
         // dictionary would incur — we were doing 3-4 IOHIDDeviceGetProperty
         // lookups per keyboard press just to reject the event. Firmware
         // variants with a different PID would silently drop from this HID
-        // signal, but they're rare and the NSEvent global monitor below
-        // still catches user clicks over Bluetooth without any TCC gate.
+        // signal; they're rare.
         let match: [[String: Any]] = [
             [kIOHIDVendorIDKey: Int(Razer.vendorID),
              kIOHIDProductIDKey: Int(Razer.productID)],
@@ -282,8 +241,7 @@ final class InputActivity {
 
     // MARK: - Private
 
-    /// Coalesce fire-again bursts and hop to main. Both signal sources
-    /// go through here.
+    /// Coalesce fire-again bursts and hop to main.
     private func forwardOnMain() {
         let now = Date()
         if now.timeIntervalSince(lastForwarded) < minInterval { return }

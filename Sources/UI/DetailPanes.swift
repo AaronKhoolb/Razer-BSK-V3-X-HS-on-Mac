@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-// The five section panes that populate MainView's detail column.
+// The section panes that populate MainView's detail column.
 // One AppSection → one pane. Split out of MainView.swift so the root file
 // stays focused on layout / sidebar / profile picking.
 
@@ -399,11 +399,9 @@ struct ButtonsPane: View {
     var body: some View {
         AccessibilityGate()
 
-        // Header controls sit in their own Card so the diagram's
+        // Header controls sit in their own group so the diagram's
         // extreme-top callout (rightClick, normalized y = -0.05) can't
-        // spill into the header row visually — two distinct Cards give
-        // a hard visual break that a single VStack inside one Card
-        // could not.
+        // spill into the header row visually.
         SettingsGroup {
             SettingRow(editingHotspots ? "Drag to reposition callouts" : "Layer",
                        detail: editingHotspots ? nil : "Hypershift applies while the Hypershift button is held.") {

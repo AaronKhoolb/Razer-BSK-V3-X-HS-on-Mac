@@ -89,9 +89,9 @@ struct MouseDiagram: View {
             )
 
             ZStack(alignment: .topLeading) {
-                // No canvas behind the mouse image — the transparent PNG
-                // sits directly on the Card's Liquid Glass, matching what
-                // the user asked for (grey backdrop removed).
+                // No canvas behind the mouse image: the transparent PNG
+                // sits directly on the Card's fill (user asked for the grey
+                // backdrop to go).
                 if let img = mouseImage() {
                     Image(nsImage: img)
                         .resizable()
@@ -220,7 +220,7 @@ private struct HotspotDot: View {
     let editing: Bool
     var body: some View {
         Circle()
-            .fill(remappable ? Color.accentColor : Color(nsColor: .quaternarySystemFill))
+            .fill(remappable ? Color.accentColor : DS.mutedFill)
             .frame(width: editing ? 16 : 11, height: editing ? 16 : 11)
             .overlay {
                 Circle().stroke(Color.white, lineWidth: editing ? 2.5 : 2)

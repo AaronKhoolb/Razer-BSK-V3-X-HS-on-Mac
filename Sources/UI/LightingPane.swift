@@ -1,10 +1,7 @@
 import SwiftUI
 import AppKit
 
-// Scroll-wheel LED editor. Sits inside the Sensitivity / Lighting section
-// of the main view. Split out of RemapPicker.swift because "lighting" and
-// "remap a button" are conceptually different panes that just used to
-// share a file for historical reasons.
+// Scroll-wheel LED editor: the Lighting pane of the main view.
 
 struct LightingPane: View {
     @Binding var draft: AppSettings
@@ -116,7 +113,7 @@ struct LightingPane: View {
 
     private var colorSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Color").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            SectionLabel("Color")
             HStack(alignment: .center, spacing: 10) {
                 // Custom-color affordance grouped and labeled so it doesn't
                 // read as "just another preset that looks different." A thin
@@ -164,7 +161,7 @@ struct LightingPane: View {
 
     private func directionSection(current: LightingEffect.WaveDir) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Direction").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            SectionLabel("Direction")
             PillPicker(selection: Binding(
                 get: { current },
                 set: { draft.lighting.effect = .wave(direction: $0) }
@@ -174,7 +171,7 @@ struct LightingPane: View {
 
     private func reactiveSpeedSection(current: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Speed").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            SectionLabel("Speed")
             PillPicker(selection: Binding(
                 get: { current },
                 set: { s in

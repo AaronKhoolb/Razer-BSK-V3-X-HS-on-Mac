@@ -37,6 +37,7 @@ enum Razer {
     enum Storage: UInt8 { case ram = 0x00, onboard = 0x01 }
 
     enum ResponseStatus: UInt8 {
+        case new = 0x00
         case busy = 0x01
         case success = 0x02
         case failure = 0x03

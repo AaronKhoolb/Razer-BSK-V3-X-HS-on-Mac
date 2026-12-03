@@ -367,8 +367,7 @@ final class SettingsStore: ObservableObject {
     /// The currently-active profile's config. Legacy call sites still expect
     /// `.current` as an `AppSettings`, so we keep this accessor.
     var current: AppSettings {
-        get { file.profiles.first(where: { $0.id == file.activeID })?.settings ?? .defaults }
-        set { updateActive { $0 = newValue } }
+        file.profiles.first(where: { $0.id == file.activeID })?.settings ?? .defaults
     }
 
     init() {

@@ -492,7 +492,7 @@ struct RemapPicker: View {
         VStack(alignment: .leading, spacing: 14) {
             // Live preview + Save / Clear, same skeleton as keyboardPane.
             HStack(spacing: 10) {
-                Text("Output").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                SectionLabel("Output")
                     .frame(width: 80, alignment: .leading)
                 if sidedMods.isEmpty {
                     Text("Pick one or more modifier keys")
@@ -518,12 +518,12 @@ struct RemapPicker: View {
             }
             Divider()
 
-            Text("Mode").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            SectionLabel("Mode")
             PillPicker(selection: $fireMode, options: ModifierFireMode.allCases.map { ($0, LocalizedStringKey($0.label)) })
             Text(LocalizedStringKey(fireMode.explainer))
                 .font(.system(size: 10)).foregroundStyle(.tertiary)
 
-            Text("Keys").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            SectionLabel("Keys")
                 .padding(.top, 4)
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(ModifierKeyKind.allCases) { kind in
@@ -582,7 +582,7 @@ struct RemapPicker: View {
         VStack(alignment: .leading, spacing: 14) {
             // Live preview with Save + Clear
             HStack(spacing: 10) {
-                Text("Shortcut").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                SectionLabel("Shortcut")
                     .frame(width: 80, alignment: .leading)
                 if let k = builtCombo {
                     KeyComboChip(combo: k)
@@ -607,7 +607,7 @@ struct RemapPicker: View {
             }
             Divider()
 
-            Text("Modifiers").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            SectionLabel("Modifiers")
             HStack(spacing: 8) {
                 modChip("control", flag: .control)
                 modChip("option",  flag: .option)
@@ -618,7 +618,7 @@ struct RemapPicker: View {
             Text("To bind a modifier on its own, use Modifier Keys.")
                 .font(.system(size: 10)).foregroundStyle(.tertiary)
 
-            Text("Key").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 4)
+            SectionLabel("Key").padding(.top, 4)
             PillPicker(selection: $keyGroup, options: KeyGroup.allCases.map { ($0, LocalizedStringKey($0.label)) })
 
             let cols = [GridItem(.adaptive(minimum: 44), spacing: 6)]
@@ -687,18 +687,18 @@ struct RemapPicker: View {
     private var mousePane: some View {
         let cols = [GridItem(.adaptive(minimum: 150), spacing: 6)]
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Mouse buttons").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            SectionLabel("Mouse buttons")
             LazyVGrid(columns: cols, alignment: .leading, spacing: 6) {
                 ForEach(SynthMouseButton.allCases, id: \.self) { m in
                     chip(LocalizedStringKey(m.label), selected: current == .mouseClick(m)) { commit(.mouseClick(m)) }
                 }
             }
             if !isHypershift {
-                Text("Razer Hypershift").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 8)
+                SectionLabel("Razer Hypershift").padding(.top, 8)
                 bigRow("Razer Hypershift", desc: "Hold this button to switch the other buttons to their Hypershift layer.",
                        isSelected: current == .hypershiftKey) { commit(.hypershiftKey) }
             }
-            Text("Extended actions").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 8)
+            SectionLabel("Extended actions").padding(.top, 8)
             LazyVGrid(columns: cols, alignment: .leading, spacing: 6) {
                 ForEach(SyntheticMouse.allCases, id: \.self) { s in
                     chip(LocalizedStringKey(s.label), selected: current == .syntheticMouse(s)) { commit(.syntheticMouse(s)) }
@@ -814,7 +814,7 @@ struct RemapPicker: View {
 
             if case .launch(let t) = current {
                 Divider().padding(.vertical, 6)
-                Text("Currently launches").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                SectionLabel("Currently launches")
                 Text("\(t.displayName) — \(t.url)")
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.primary)

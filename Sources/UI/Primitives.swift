@@ -35,7 +35,19 @@ final class SliderCommitCoordinator: ObservableObject {
     }
 }
 
-// ─── Card: bordered rounded panel used everywhere in the app ─────────
+// ─── SectionLabel: small heading inside a card or sheet ──────────────
+
+struct SectionLabel: View {
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: DS.fCaption, weight: .semibold)).foregroundStyle(.secondary)
+    }
+}
+
+// ─── Card: grouped box for free-form content ────────────────────────
+// For content that isn't a list of rows (the lighting effect editor, the
+// mouse diagram). Row lists use SettingsGroup below.
 
 struct Card<Content: View>: View {
     let title: String?
@@ -71,9 +83,7 @@ struct Card<Content: View>: View {
 // triggerAppRow were all building the same "thin-material fill + optional
 // accent wash + optional stroke" shape by hand. Extract as a ViewModifier
 // so callers keep their own content + layout and just apply the surface.
-// Corner radius / accent-wash opacity / stroke behaviour stay as knobs
-// because chip is a smaller pill (6 pt radius, slightly stronger accent),
-// shortcutRow always shows a hairline, others don't.
+// Corner radius / accent-wash opacity / stroke behaviour stay as knobs.
 
 extension View {
     /// Wrap `content` in the shared "selectable list-row card" surface.
@@ -81,17 +91,12 @@ extension View {
     /// - Parameters:
     ///   - selected: True when the row represents the currently-chosen
     ///     option; drives the accent wash + accent-tinted stroke.
-    ///   - cornerRadius: 6 for the small `chip` used in dense grids,
-    ///     8 for full-width rows. 8 is the default because most call
-    ///     sites use it.
-    ///   - accentWashOpacity: How strong the "this is picked" tint reads.
-    ///     0.15 is the common value; `chip` uses 0.18 because its
-    ///     surrounding surface is denser.
+    ///   - cornerRadius: 8 by default.
+    ///   - accentWashOpacity: How strong the "this is picked" tint reads;
+    ///     0.15 by default, 0.12 on the small chips.
     ///   - stroke: Whether to draw a hairline outline. `.none` leaves
-    ///     the card borderless (bigRow / aiRow). `.selectedOnly` draws
-    ///     it only when the row is selected (chip). `.always` draws
-    ///     it in every state, tinted accent when selected
-    ///     (shortcutRow, triggerAppRow).
+    ///     the card borderless; `.always` draws it in every state, tinted
+    ///     accent when selected (chips, shortcut rows).
     func selectableCard(selected: Bool,
                         cornerRadius: CGFloat = 8,
                         accentWashOpacity: Double = 0.15,
@@ -105,7 +110,6 @@ extension View {
 
 enum SelectableCardStroke {
     case none
-    case selectedOnly
     case always
 }
 
@@ -127,11 +131,6 @@ private struct SelectableCardStyle: ViewModifier {
                 switch stroke {
                 case .none:
                     EmptyView()
-                case .selectedOnly:
-                    shape.stroke(selected
-                                 ? DS.accentBorderSubtle
-                                 : Color.clear,
-                                 lineWidth: 0.5)
                 case .always:
                     shape.stroke(selected
                                  ? DS.accentBorderSubtle
@@ -145,9 +144,8 @@ private struct SelectableCardStyle: ViewModifier {
 // ─── Grouped settings list (System Settings layout) ─────────────────
 //
 // One rounded group, rows separated by inset hairlines, every row the
-// same minimum height (44 pt with a subtitle fits on one line, 36 pt
-// otherwise grows the same way). Label column on the left, control
-// pinned right and vertically centred.
+// same minimum height (52 pt with a subtitle, 40 pt without). Label
+// column on the left, control pinned right and vertically centred.
 
 struct SettingsGroup<Content: View>: View {
     let title: LocalizedStringKey?

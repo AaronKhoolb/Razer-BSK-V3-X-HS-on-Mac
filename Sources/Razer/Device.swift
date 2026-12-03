@@ -51,8 +51,6 @@ struct RetryProfile {
     let sleepOutInMs: Int
     let sleepInMs: Int
 
-    var attempts: Int { maxRetryOut }
-
     /// Synapse's values for this mouse.
     static let full  = RetryProfile(maxRetryOut: 20, maxRetryIn: 10, sleepOutMs: 25, sleepOutInMs: 25, sleepInMs: 25)
     /// Background probe — same cadence, fewer re-sends, so a sleeping mouse
@@ -201,7 +199,6 @@ final class Device: @unchecked Sendable {
     private func exchange(_ dev: IOHIDDevice, report: [UInt8], profile: RetryProfile,
                           cancel: CancelToken) throws -> Razer.Parsed {
         let cls = report[6], cmd = report[7]
-        var last: UInt8? = nil
         var counts: [String: Int] = [:]
         for out in 0..<profile.maxRetryOut {
             if cancel.cancelled { throw CancellationError() }
@@ -216,7 +213,7 @@ final class Device: @unchecked Sendable {
                 throw DeviceError.noResponse
             }
             usleep(useconds_t(profile.sleepOutInMs * 1000))
-            switch try poll(dev, report: report, profile: profile, cancel: cancel, counts: &counts, last: &last) {
+            switch try poll(dev, report: report, profile: profile, cancel: cancel, counts: &counts) {
             case .done(let p): return p
             case .giveUp(let e): throw e
             case .resend: continue
@@ -228,7 +225,7 @@ final class Device: @unchecked Sendable {
     }
 
     private func poll(_ dev: IOHIDDevice, report: [UInt8], profile: RetryProfile, cancel: CancelToken,
-                      counts: inout [String: Int], last: inout UInt8?) throws -> Poll {
+                      counts: inout [String: Int]) throws -> Poll {
         for i in 0..<profile.maxRetryIn {
             if cancel.cancelled { throw CancellationError() }
             if i > 0 { usleep(useconds_t(profile.sleepInMs * 1000)) }
@@ -250,17 +247,16 @@ final class Device: @unchecked Sendable {
             guard r.tid == report[1], r.cls == report[6], r.id == report[7] else {
                 counts["mismatch", default: 0] += 1; return .resend
             }
-            last = r.status
-            switch r.status {
-            case 0x01: counts["busy", default: 0] += 1; continue
-            case 0x02:
+            switch Razer.ResponseStatus(rawValue: r.status) {
+            case .busy: counts["busy", default: 0] += 1; continue
+            case .success:
                 guard r.crcOK else { counts["crc", default: 0] += 1; return .resend }
                 return .done(r)
-            case 0x00: counts["new", default: 0] += 1; return .resend
-            case 0x03: counts["failed", default: 0] += 1; return .resend
-            case 0x04: counts["timeout", default: 0] += 1; return .resend
-            case 0x05: return .giveUp(.notSupported)
-            default:   return .giveUp(.failure)
+            case .new:          counts["new", default: 0] += 1; return .resend
+            case .failure:      counts["failed", default: 0] += 1; return .resend
+            case .timeout:      counts["timeout", default: 0] += 1; return .resend
+            case .notSupported: return .giveUp(.notSupported)
+            case nil:           return .giveUp(.failure)
             }
         }
         // Still busy after maxRetryIn polls — Synapse re-sends.

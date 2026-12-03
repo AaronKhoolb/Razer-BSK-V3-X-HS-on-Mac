@@ -1354,12 +1354,7 @@ final class ButtonMap: ObservableObject {
     }
 
     private func isFunctionLayerKey(_ code: UInt16) -> Bool {
-        // These are the keys that the Mac keyboard reports with `.function`
-        // set on physical press.
-        let ids: Set<Int> = [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow,
-                             kVK_PageUp, kVK_PageDown, kVK_Home, kVK_End,
-                             kVK_ForwardDelete]
-        return ids.contains(Int(code))
+        Razer.fnImplicitKeyCodes.contains(Int(code))
     }
 
     private func translate(_ m: NSEvent.ModifierFlags) -> CGEventFlags {

@@ -223,5 +223,6 @@ enum FirmwareBindings {
     }
 
     /// Arrows, Home/End, PageUp/Down, forward delete.
-    private static let fnImplicitUsages: Set<UInt8> = [0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52]
+    private static let fnImplicitUsages: Set<UInt8> =
+        Set(Razer.fnImplicitKeyCodes.compactMap { Razer.hidUsage(forMacKeyCode: UInt16($0)) })
 }

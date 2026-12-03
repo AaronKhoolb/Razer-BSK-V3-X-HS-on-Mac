@@ -140,6 +140,14 @@ extension Razer {
         macToHID[Int(code)]
     }
 
+    /// Keys a Mac keyboard reports with the Fn flag set on a physical press
+    /// (arrows, Home / End, Page Up / Down, Forward Delete). A shortcut that
+    /// carries Fn is only firmware-expressible for these, and a posted
+    /// keystroke for them needs the flag to look like a real press.
+    static let fnImplicitKeyCodes: Set<Int> = [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow,
+                                                kVK_PageUp, kVK_PageDown, kVK_Home, kVK_End,
+                                                kVK_ForwardDelete]
+
     private static let macToHID: [Int: UInt8] = {
         var m: [Int: UInt8] = [:]
         let letters: [Int] = [kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F,

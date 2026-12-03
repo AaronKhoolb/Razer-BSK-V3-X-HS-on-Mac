@@ -1,6 +1,17 @@
 import Foundation
 import AppKit
 
+/// Compound identity for the newly-focused app. `bundleID` is the primary
+/// key when it's available; `executableName` (the last path component of
+/// `executableURL`) is the fallback we use to identify apps that never
+/// register a bundle identifier — most commonly Java-based games opened
+/// through a launcher (Minecraft via Prism/MultiMC), Electron apps run
+/// straight from source, or anything invoked as `java -jar ...`.
+struct FocusedAppIdentity {
+    let bundleID: String?
+    let executableName: String?
+}
+
 /// Watches which app has the frontmost focus and fires `onFocusChange`
 /// with the newly-active bundle ID (or `nil` when we can't tell — e.g.
 /// launchd services, some Electron helpers without a proper Info.plist).
@@ -20,17 +31,6 @@ import AppKit
 /// `SettingsStore` (both @MainActor). `didActivateApplicationNotification`
 /// fires on the main queue by default, but binding it explicitly keeps
 /// the intent obvious.
-/// Compound identity for the newly-focused app. `bundleID` is the primary
-/// key when it's available; `executableName` (the last path component of
-/// `executableURL`) is the fallback we use to identify apps that never
-/// register a bundle identifier — most commonly Java-based games opened
-/// through a launcher (Minecraft via Prism/MultiMC), Electron apps run
-/// straight from source, or anything invoked as `java -jar ...`.
-struct FocusedAppIdentity {
-    let bundleID: String?
-    let executableName: String?
-}
-
 final class AppSwitchWatcher {
     /// Delivered on the main queue. Both fields can be nil (e.g. focus
     /// on a helper daemon we can't classify) — DeviceController treats

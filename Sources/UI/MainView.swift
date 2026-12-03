@@ -511,7 +511,7 @@ private struct SidebarHeader: View {
                 .frame(width: 52, height: 52)
                 .background(
                     RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(nsColor: .quaternarySystemFill))
+                        .fill(DS.mutedFill)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
@@ -545,7 +545,7 @@ private struct SidebarHeader: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(Color(nsColor: .quaternarySystemFill).opacity(0.6)))
+        .background(Capsule().fill(DS.mutedFill.opacity(0.6)))
     }
 
     @ViewBuilder private func mouseThumb() -> some View {
