@@ -89,6 +89,7 @@ final class DeviceController: ObservableObject {
     /// in the slot used to block both for the rest of the session.
     private(set) var autoApplyTask: Task<Void, Never>? = nil
     private var autoApplyGeneration = 0
+    private var started = false
 
     /// Drop every queued vendor write: the debounced apply and both
     /// lighting tasks. Used on profile switch, transport loss and sleep.
@@ -224,7 +225,11 @@ final class DeviceController: ObservableObject {
 
     // MARK: - Public
 
+    /// Wires the monitors and observers once; the notification observers
+    /// below are never removed, so a second call would register duplicates.
     func start() {
+        guard !started else { return }
+        started = true
         wireHotplug()
         wireInput()
         wireSleepWake()

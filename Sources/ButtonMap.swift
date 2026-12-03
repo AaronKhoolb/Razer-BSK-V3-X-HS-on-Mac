@@ -245,16 +245,19 @@ struct KeyCombo: Codable, Equatable, Hashable {
 
 // ─── Persistence-friendly bag ────────────────────────────────────────
 
-/// A keyboard-event signature that a physical mouse button currently emits
-/// (because the mouse's firmware was configured by a prior app to remap the
-/// button to a key). If we know the trigger, we can intercept that keyDown
-/// and run the user's chosen action.
+/// A keyboard-event signature a mouse button emits because its on-board
+/// binding is a key: the DPI and Hypershift buttons are bound to F20 / F19
+/// when their action has to run on the Mac. The tap intercepts that keyDown
+/// and runs the user's chosen action.
 struct KeyTrigger: Codable, Equatable {
     let keyCode: UInt16
     let modsRaw: UInt64                // raw bits of CGEventFlags
     var flags: CGEventFlags { CGEventFlags(rawValue: modsRaw) }
     func matches(_ eventFlags: CGEventFlags) -> Bool {
-        let mask: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift, .maskSecondaryFn]
+        // Fn is left out: macOS may set it on F-key presses from a real
+        // keyboard report (the firmware's F19 / F20) and not on posted ones,
+        // and no trigger is defined by Fn.
+        let mask: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
         return (eventFlags.intersection(mask)) == (self.flags.intersection(mask))
     }
 }
@@ -674,14 +677,6 @@ final class ButtonMap: ObservableObject {
         // otherwise typing anywhere would wake this app on every keystroke.
         if !activeTriggers.isEmpty {
             types.insert(.keyDown)
-            // A firmware-remapped button set to a BARE MODIFIER (Synapse's
-            // "Hold Ctrl" etc.) never produces keyDown at all — macOS reports
-            // modifier-only presses as flagsChanged. Without this the trigger
-            // for such a button could never fire, which is a silent dead end
-            // for the exact case KeyTrigger exists to handle.
-            if activeTriggers.values.contains(where: { Self.isModifierKeyCode($0.keyCode) }) {
-                types.insert(.flagsChanged)
-            }
         }
         // Scroll transform also lives on this tap. When it's on we need
         // scrollWheel events even if no scrollUp/scrollDown button remap
@@ -848,43 +843,18 @@ final class ButtonMap: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
-        // keyDown is only in the tap mask when we actually have a virtual
+        // keyDown is only in the tap mask when we actually have a host
         // trigger to match (see reconfigureTap). Match silently — do NOT
         // log the raw keycode/modifiers here: /tmp/bskv3xhs.log is world-
         // readable and we don't want a plaintext record of every keystroke
         // the user makes while a trigger is configured.
-        // Bare-modifier presses (a firmware-remapped "Hold Ctrl" button)
-        // arrive as flagsChanged, never keyDown. Handle them on the press
-        // edge only — flagsChanged fires for both down and up, and the only
-        // way to tell them apart is whether the modifier's bit is now set.
+        // flagsChanged is only in the mask with debug logging on: modifier
+        // keycodes only, never a printable key.
         if type == .flagsChanged {
             let kc = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             let flags = event.flags
             let isDown = ButtonMap.modifierBitIsSet(keyCode: kc, in: flags)
-            // Diagnostic: modifier keycodes only — never a printable key, so
-            // this cannot become a record of what the user typed.
             Log.debug(.button, "flagsChanged keyCode=0x\(String(kc, radix: 16)) \(isDown ? "DOWN" : "up") flags=0x\(String(flags.rawValue, radix: 16))")
-            if isDown, let (btn, action) = this.matchKeyTrigger(keyCode: kc, flags: flags) {
-                Log.debug(.button, "matched virtual trigger (modifier) for \(btn.rawValue) → \(action.label)")
-                if action != .passthrough {
-                    // A held modifier must engage here rather than through
-                    // fire(): fire() can only do one-shot work, and this path
-                    // (not the mouse-button path) is the only place a
-                    // firmware-remapped button's press is ever seen.
-                    if case .modifierKeys(let mods, .hold) = action {
-                        this.beginTriggerHold(mods, for: btn, triggerKeyCode: kc)
-                    } else {
-                        this.fire(action)
-                    }
-                    return nil
-                }
-            }
-            // Release edge of a hold we started. Swallow it too, so the
-            // firmware's own modifier-up can't reach the OS unpaired — we
-            // posted our own down and we post our own up.
-            if !isDown, this.endTriggerHold(triggerKeyCode: kc) {
-                return nil
-            }
             return Unmanaged.passUnretained(event)
         }
 
@@ -904,26 +874,9 @@ final class ButtonMap: ObservableObject {
                 // during gaming). Debug-only.
                 Log.debug(.button, "matched virtual trigger for \(btn.rawValue) → \(action.label)")
                 if action != .passthrough {
-                    // Same reasoning as the flagsChanged branch above — a
-                    // hold can't be expressed through fire().
-                    if case .modifierKeys(let mods, .hold) = action {
-                        this.beginTriggerHold(mods, for: btn, triggerKeyCode: UInt16(kc))
-                    } else {
-                        this.fire(action)
-                    }
+                    this.fire(action)
                     return nil
                 }
-            }
-            return Unmanaged.passUnretained(event)
-        }
-
-        // keyUp is only in the mask when some trigger drives a held modifier
-        // from a NON-modifier key (a modifier-key trigger gets both edges from
-        // flagsChanged instead). Its sole job is ending such a hold.
-        if type == .keyUp {
-            let kc = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-            if this.endTriggerHold(triggerKeyCode: kc) {
-                return nil
             }
             return Unmanaged.passUnretained(event)
         }
@@ -1091,52 +1044,6 @@ final class ButtonMap: ObservableObject {
     // changed mid-hold) `releaseHeldModifier` fires the cleanup.
     private var heldModifiers: [String: [SidedModifier]] = [:]
 
-    /// Buttons currently holding a modifier that was engaged through the
-    /// *virtual-trigger* path (a firmware-remapped button, whose press reaches
-    /// us as a keystroke rather than a mouse button), keyed by the trigger
-    /// keyCode that started it.
-    ///
-    /// Needed because the release edge cannot go back through
-    /// `matchKeyTrigger`, for two independent reasons:
-    ///   1. On release the modifier's bit is already cleared from the event
-    ///      flags, so `KeyTrigger.matches(_:)` fails (a Control trigger wants
-    ///      0x40000; the release event carries 0x100).
-    ///   2. `MouseKeyboardEcho` only stamps the press edge, so the
-    ///      "did this really come from the mouse?" check has nothing to match.
-    /// Releasing purely on keyCode is safe here: we only ever release a hold
-    /// this code started. Worst case the user's real keyboard releases the same
-    /// modifier and ends our hold slightly early, which is the behavior you'd
-    /// want anyway.
-    private var triggerHolds: [UInt16: MouseButton] = [:]
-
-    /// Engage a held modifier for a firmware-remapped button, remembering which
-    /// trigger keyCode started it so `endTriggerHold` can find it on release.
-    private func beginTriggerHold(_ mods: [SidedModifier],
-                                  for btn: MouseButton,
-                                  triggerKeyCode kc: UInt16) {
-        // A repeat press without an intervening release (key autorepeat, or a
-        // release we never saw) would otherwise stack holds and leak a keyDown.
-        if let prev = triggerHolds[kc], prev != btn {
-            releaseHeldModifier(for: prev)
-        }
-        applyModifierHold(mods, for: btn, down: true)
-        triggerHolds[kc] = btn
-        Log.debug(.button, "trigger hold engaged for \(btn.rawValue) "
-            + "(trigger keyCode=0x\(String(kc, radix: 16)))")
-    }
-
-    /// Release a hold started by `beginTriggerHold`. Returns whether there was
-    /// one for this keyCode — the caller uses that to decide whether to swallow
-    /// the event.
-    @discardableResult
-    private func endTriggerHold(triggerKeyCode kc: UInt16) -> Bool {
-        guard let btn = triggerHolds.removeValue(forKey: kc) else { return false }
-        releaseHeldModifier(for: btn)
-        Log.debug(.button, "trigger hold released for \(btn.rawValue) "
-            + "(trigger keyCode=0x\(String(kc, radix: 16)))")
-        return true
-    }
-
     private func applyModifierHold(_ mods: [SidedModifier], for btn: MouseButton, down: Bool) {
         if down {
             // If somehow already recorded (rapid re-press with a stale up
@@ -1164,9 +1071,6 @@ final class ButtonMap: ObservableObject {
             postModifierEvents(mods, down: false)
         }
         heldModifiers.removeAll()
-        // Drop the trigger ledger with it. Leaving stale entries would make a
-        // later release edge swallow an event for a hold that's already gone.
-        triggerHolds.removeAll()
     }
 
     /// Send a complete press-and-release for `mods`.
@@ -1446,20 +1350,6 @@ final class ButtonMap: ObservableObject {
                              kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow,
                              kVK_PageUp, kVK_PageDown, kVK_Home, kVK_End,
                              kVK_ForwardDelete, kVK_Escape]
-        return ids.contains(Int(code))
-    }
-
-    /// Virtual keycodes that macOS reports via `flagsChanged` rather than
-    /// `keyDown`. A firmware-remapped button bound to one of these (Synapse's
-    /// "Hold Ctrl" / "Hold Shift" …) is invisible to a keyDown-only tap.
-    /// `nonisolated`: a pure lookup over a keycode with no actor state, so
-    /// value types like `ButtonMappings` can consult it off the main actor.
-    nonisolated static func isModifierKeyCode(_ code: UInt16) -> Bool {
-        let ids: Set<Int> = [kVK_Control, kVK_RightControl,
-                             kVK_Shift, kVK_RightShift,
-                             kVK_Option, kVK_RightOption,
-                             kVK_Command, kVK_RightCommand,
-                             kVK_Function, kVK_CapsLock]
         return ids.contains(Int(code))
     }
 

@@ -95,23 +95,8 @@ final class TrayController: NSObject {
     }
 
     private func tooltip() -> String {
-        let name = "BSK V3 X HS"
-        switch status.connection {
-        case .none:
-            return "\(name) · " + String(localized: "Disconnected")
-        case .bluetooth:
-            let battery = status.battery.map { " · \($0)%" } ?? ""
-            let awake = status.awake
-                ? String(localized: "Bluetooth")
-                : String(localized: "Bluetooth · Idle")
-            return "\(name) · " + awake + battery
-        case .dongle:
-            let battery = status.battery.map { " · \($0)%" } ?? ""
-            let awake = status.awake
-                ? String(localized: "Dongle")
-                : String(localized: "Dongle · Idle")
-            return "\(name) · " + awake + battery
-        }
+        let battery = status.connection == .none ? "" : (status.battery.map { " · \($0)%" } ?? "")
+        return "BSK V3 X HS · " + status.connectionLabel + battery
     }
 
     // MARK: - Clicks
@@ -133,7 +118,7 @@ final class TrayController: NSObject {
     /// Native menu under the item, for right / ctrl click.
     fileprivate func popUpMenu() {
         guard let btn = statusItem.button else { return }
-        rebuildMenu()
+        // menuNeedsUpdate rebuilds the items as the menu opens.
         menu.popUp(positioning: nil,
                    at: NSPoint(x: 0, y: btn.bounds.maxY + 5),
                    in: btn)

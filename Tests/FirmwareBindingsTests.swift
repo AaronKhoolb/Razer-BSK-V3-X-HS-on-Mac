@@ -202,4 +202,14 @@ final class FirmwareBindingsTests: XCTestCase {
         XCTAssertFalse(DeviceController.lightsShouldBeOff(l, displayAsleep: false, idleSeconds: 119))
         XCTAssertTrue(DeviceController.lightsShouldBeOff(l, displayAsleep: false, idleSeconds: 120))
     }
+
+    /// The firmware's F19 / F20 must match with or without the Fn flag
+    /// (real keyboard reports may carry it), but not with real modifiers.
+    func testHostTriggerIgnoresFnFlag() {
+        let t = KeyTrigger(keyCode: UInt16(kVK_F20), modsRaw: 0)
+        XCTAssertTrue(t.matches([]))
+        XCTAssertTrue(t.matches([.maskSecondaryFn, .maskNonCoalesced]))
+        XCTAssertFalse(t.matches([.maskCommand]))
+        XCTAssertFalse(t.matches([.maskShift, .maskSecondaryFn]))
+    }
 }

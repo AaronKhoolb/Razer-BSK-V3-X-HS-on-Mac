@@ -287,18 +287,11 @@ private struct Callout: View {
         .help(editing
               ? "Drag to move this label — click Done to finish"
               : (remappable ? "Click to remap" : "Handled by mouse firmware / OS"))
-        .onHover { inside in
-            hovering = inside
-            // Editing mode: open-hand cursor to signal "drag me here."
-            // Normal mode with a remappable button: pointing-hand to
-            // signal "click to open the remap picker." Non-remappable
-            // buttons (Left Click, DPI Cycle) stay on the default arrow.
-            if editing {
-                if inside { NSCursor.openHand.push() } else { NSCursor.pop() }
-            } else if remappable {
-                if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-            }
-        }
+        .onHover { inside in hovering = inside }
+        // Editing mode: open-hand cursor to signal "drag me here." Normal
+        // mode with a remappable button: pointing-hand, "click to remap."
+        // Non-remappable buttons (Left Click) keep the default arrow.
+        .hoverCursor(editing ? .openHand : (remappable ? .pointingHand : nil))
     }
 
     // Local hover state, drives scale + shadow above. Kept per-Callout so

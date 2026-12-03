@@ -33,4 +33,14 @@ final class Status: ObservableObject {
     @Published var idleActual: Int? = nil
     @Published var error: String? = nil       // last non-transient failure
     @Published var settings: AppSettings = SettingsStore.shared.current
+
+    /// "Dongle", "Bluetooth · Idle", "Disconnected": the one wording for the
+    /// tray tooltip, the tray popover and the panel header.
+    var connectionLabel: String {
+        switch connection {
+        case .none:      return String(localized: "Disconnected")
+        case .bluetooth: return awake ? String(localized: "Bluetooth") : String(localized: "Bluetooth · Idle")
+        case .dongle:    return awake ? String(localized: "Dongle") : String(localized: "Dongle · Idle")
+        }
+    }
 }

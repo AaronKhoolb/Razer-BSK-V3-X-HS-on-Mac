@@ -15,7 +15,22 @@ enum TriggerAppIcon {
     /// for a launcher-started Java game (Minecraft via Prism) is the game's
     /// icon set at runtime, not the generic `java` binary's. Otherwise fall
     /// back to the installed app bundle, then to a generic app icon.
+    /// Views call this from `body` on every render. The lookup enumerates
+    /// processes, reads their arguments and may write a PNG, so results are
+    /// reused for a few seconds; an app that launches or quits still shows
+    /// up on the next render after that.
+    @MainActor
     static func resolve(_ triggerKey: String) -> (icon: NSImage?, name: String)? {
+        let now = Date()
+        if let hit = memo[triggerKey], now.timeIntervalSince(hit.at) < memoTTL { return hit.value }
+        let value = lookup(triggerKey)
+        memo[triggerKey] = (now, value)
+        return value
+    }
+    @MainActor private static var memo: [String: (at: Date, value: (icon: NSImage?, name: String)?)] = [:]
+    private static let memoTTL: TimeInterval = 3
+
+    private static func lookup(_ triggerKey: String) -> (icon: NSImage?, name: String)? {
         let running = NSWorkspace.shared.runningApplications.filter { app in
             if triggerKey.hasPrefix("exe:") {
                 return app.executableURL?.lastPathComponent == String(triggerKey.dropFirst(4))

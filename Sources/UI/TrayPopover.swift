@@ -72,15 +72,7 @@ struct TrayPopover: View {
         .padding(.top, 6).padding(.bottom, 8)
     }
 
-    private var connectionText: String {
-        switch status.connection {
-        case .none: return String(localized: "Disconnected")
-        case .bluetooth:
-            return status.awake ? String(localized: "Bluetooth") : String(localized: "Bluetooth · Idle")
-        case .dongle:
-            return status.awake ? String(localized: "Dongle") : String(localized: "Dongle · Idle")
-        }
-    }
+    private var connectionText: String { status.connectionLabel }
 
     // MARK: Quick controls
 

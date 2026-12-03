@@ -100,14 +100,37 @@ extension View {
     /// asked for hand cursor on interactive elements so add this to
     /// the specific views that behave like buttons/links.
     func hoverPointer() -> some View {
-        self.onHover { inside in
-            if inside {
-                NSCursor.pointingHand.push()
-            } else {
-                NSCursor.pop()
-            }
-        }
+        hoverCursor(.pointingHand)
     }
+
+    /// Show `cursor` while the pointer is over this view. Pushes at most once
+    /// and pops on exit or when the view goes away, so a view removed while
+    /// hovered (a row that opens a sheet) can't leave the cursor stuck.
+    func hoverCursor(_ cursor: NSCursor?) -> some View {
+        modifier(HoverCursorModifier(cursor: cursor))
+    }
+}
+
+private struct HoverCursorModifier: ViewModifier {
+    let cursor: NSCursor?
+    @State private var pushed = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in
+                if inside, !pushed, let cursor { cursor.push(); pushed = true }
+                else if !inside, pushed { NSCursor.pop(); pushed = false }
+            }
+            .onChange(of: cursor) { _, new in
+                guard pushed else { return }
+                NSCursor.pop(); pushed = false
+                if let new { new.push(); pushed = true }
+            }
+            .onDisappear { if pushed { NSCursor.pop(); pushed = false } }
+    }
+}
+
+extension View {
 
     /// Subtle hover fill for row/button-shaped views. Complements
     /// `hoverPointer()` (cursor) so users get both an obvious cursor
