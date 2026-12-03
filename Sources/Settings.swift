@@ -646,6 +646,10 @@ final class SettingsStore: ObservableObject {
 
     // ─── Persistence ─────────────────────────────────────────────────
 
+    /// Wait for queued writes. Called at quit so the last edit isn't lost
+    /// in the background queue when the process exits.
+    func flush() { saveQueue.sync {} }
+
     private func save() {
         let enc = JSONEncoder(); enc.outputFormatting = .prettyPrinted
         guard let data = try? enc.encode(file) else {

@@ -131,7 +131,7 @@ final class Permissions: ObservableObject {
 
     private func requestBoth() {
         let im = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
-        let opts = [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: true] as CFDictionary
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         let ax = AXIsProcessTrustedWithOptions(opts)
         Log.info("permissions: requested after reset (inputMonitoring=\(im) accessibility=\(ax))")
     }

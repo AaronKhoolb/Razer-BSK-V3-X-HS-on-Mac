@@ -66,7 +66,7 @@ final class TrayController: NSObject {
     private func render() {
         statusItem.isVisible = MenuBarPreference.isVisible
         guard let btn = statusItem.button else { return }
-        btn.image = TrayIcon.image(for: iconState())
+        btn.image = TrayIcon.image()
         btn.attributedTitle = title()
         btn.toolTip = tooltip()
         // Idle / offline: fade the whole item like system extras do for

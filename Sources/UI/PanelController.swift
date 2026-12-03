@@ -303,11 +303,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     // MARK: - NSWindowDelegate
 
     /// Standard red-close button also needs to remove the outside monitor.
-    func windowWillClose(_ notification: Notification) {
-        removeOutsideClickMonitor()
-        controller.setPanelVisible(false)
-    }
-
     /// Persist the panel's origin only when the user actually dragged the
     /// window. `isProgrammaticMove` gates this — setFrameOrigin,
     /// setContentSize, and clampOnScreen all fire didMove; before the

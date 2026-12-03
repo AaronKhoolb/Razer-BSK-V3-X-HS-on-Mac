@@ -9,7 +9,8 @@ enum TrayIconState { case awake, asleep, unplugged }
 enum TrayIcon {
     private static let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
 
-    static func image(for state: TrayIconState) -> NSImage? {
+    /// The glyph is the same in every state; TrayController fades it.
+    static func image() -> NSImage? {
         let img = NSImage(systemSymbolName: "computermouse", accessibilityDescription: "BSK V3 X HS")?
             .withSymbolConfiguration(config)
         img?.isTemplate = true

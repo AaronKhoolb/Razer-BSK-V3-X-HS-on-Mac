@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Tells the permission watchdog this was a normal quit, not macOS
     /// killing the app after a permission change.
     func applicationWillTerminate(_ notification: Notification) {
+        SettingsStore.shared.flush()
         Permissions.markCleanExit()
     }
 

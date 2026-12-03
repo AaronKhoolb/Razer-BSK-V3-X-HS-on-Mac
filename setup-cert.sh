@@ -53,7 +53,9 @@ fi
 
 # Import into login keychain, allow codesign to use it without prompting.
 security import "$TMP/cert.p12" -k ~/Library/Keychains/login.keychain-db -P "$PASS" -T /usr/bin/codesign
-# Also mark the cert itself as trusted for code signing.
+# Let codesign use the private key without a keychain prompt. Needs the
+# login password, so with an empty -k it usually fails quietly; codesign
+# then asks once and "Always Allow" sticks.
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" ~/Library/Keychains/login.keychain-db >/dev/null 2>&1 || true
 
 echo "✓ Installed '$CERT_NAME' in login.keychain. Signature identity is stable across rebuilds."
