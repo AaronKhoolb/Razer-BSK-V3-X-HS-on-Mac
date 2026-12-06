@@ -22,7 +22,7 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
 断电、拔插 dongle、切到 Windows 之后都还在。
 
 <p align="center">
-  <img src="screenshots/tray.png" width="380" alt="菜单栏窗口" />
+  <img src="screenshots/tray.png" width="360" alt="菜单栏窗口" />
 </p>
 
 ---
@@ -41,7 +41,7 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
 |:---:|:---:|
 | ![灯效](screenshots/lighting.png) | ![电量](screenshots/power.png) |
 
-| Profile | 通用 |
+| Profile | 通用（整页） |
 |:---:|:---:|
 | ![Profile](screenshots/profiles.png) | ![通用](screenshots/general.png) |
 

@@ -25,7 +25,7 @@ HyperSpeed. This app fills that gap. Everything writes to the mouse's
 a Windows machine.
 
 <p align="center">
-  <img src="screenshots/tray.png" width="380" alt="Menu bar window" />
+  <img src="screenshots/tray.png" width="360" alt="Menu bar window" />
 </p>
 
 ---
@@ -44,7 +44,7 @@ a Windows machine.
 |:---:|:---:|
 | ![Lighting](screenshots/lighting.png) | ![Power](screenshots/power.png) |
 
-| Profiles | General |
+| Profiles | General (full page) |
 |:---:|:---:|
 | ![Profiles](screenshots/profiles.png) | ![General](screenshots/general.png) |
 
