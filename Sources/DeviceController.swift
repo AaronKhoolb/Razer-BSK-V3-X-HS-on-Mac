@@ -97,7 +97,10 @@ final class DeviceController: ObservableObject {
         autoApplyTask?.cancel();     autoApplyTask = nil
         lightingRAMTask?.cancel();   lightingRAMTask = nil
         lightingFlashTask?.cancel(); lightingFlashTask = nil
-        pendingApply = nil
+        // `pendingApply` is kept: after a noResponse it is the only copy of
+        // an edit the footer already called "Saved" (disk still has the old
+        // values), so sleep or a transport round trip must not drop it. The
+        // wake retry checks its profile ID itself.
     }
 
     /// Replace the pending apply with `body`. The slot empties itself when
@@ -1630,10 +1633,14 @@ final class DeviceController: ObservableObject {
         if waking, let pending = pendingApply, status.connection == .dongle {
             pendingApply = nil
             let liveID = SettingsStore.shared.file.activeID
-            if pending.id == liveID {
+            if autoApplyTask != nil || applyInFlight {
+                // A newer full snapshot is already queued or writing; its
+                // commitApplied supersedes the parked one.
+                Log.info("wake — deferred apply superseded by a queued apply")
+            } else if pending.id == liveID {
                 Log.info("wake — retrying deferred user apply")
-                // Through the auto-apply slot so a user edit landing now
-                // supersedes the retry instead of racing it.
+                // Through the auto-apply slot so a user edit landing after
+                // this supersedes the retry instead of racing it.
                 runAutoApply { [weak self] in
                     do { try await self?.apply(pending.settings) }
                     catch { /* apply() logs / re-defers on its own */ }

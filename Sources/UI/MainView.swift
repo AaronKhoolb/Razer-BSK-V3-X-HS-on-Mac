@@ -249,7 +249,7 @@ struct MainView: View {
                 // Superseded by a newer edit; the follow-up task is already
                 // running; nothing to show.
             } catch {
-                await MainActor.run { footer = .error(error.localizedDescription) }
+                await MainActor.run { footer = .error((error as? DeviceError)?.localizedDescription ?? String(describing: error)) }
             }
         }
     }
@@ -306,7 +306,7 @@ struct MainView: View {
                 // silently — user isn't done editing yet, don't flash a
                 // fake error into the footer.
             } catch {
-                await MainActor.run { footer = .error(error.localizedDescription) }
+                await MainActor.run { footer = .error((error as? DeviceError)?.localizedDescription ?? String(describing: error)) }
             }
         }
     }
