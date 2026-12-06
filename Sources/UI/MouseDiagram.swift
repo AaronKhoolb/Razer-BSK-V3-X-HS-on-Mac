@@ -145,7 +145,6 @@ struct MouseDiagram: View {
             }
         }
         .frame(minHeight: 380)
-        .onAppear { productImage.load() }
     }
 
     private func mouseImage() -> NSImage? { productImage.mouse }

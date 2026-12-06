@@ -127,13 +127,13 @@ struct PowerPane: View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsGroup("Idle sleep") {
                 SliderRow(title: "Sleep after",
-                          valueText: "\(draft.idleMinutes) min",
+                          valueText: String(localized: "\(draft.idleMinutes) min"),
                           value: Binding(get: { Double(draft.idleMinutes) },
                                          set: { draft.idleMinutes = Int($0.rounded()) }),
                           range: 1...15, step: 1,
-                          minLabel: "1 min", maxLabel: "15 min")
+                          minLabel: String(localized: "1 min"), maxLabel: String(localized: "15 min"))
                     .disabled(status.connection != .dongle)
-                ValueRow("Mouse reports", status.idleActual.map { "\($0) min" } ?? "—")
+                ValueRow("Mouse reports", status.idleActual.map { String(localized: "\($0) min") } ?? "—")
             }
             if status.connection == .bluetooth {
                 GroupFootnote("Requires the HyperSpeed dongle.")

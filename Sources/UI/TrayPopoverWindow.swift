@@ -99,6 +99,21 @@ final class TrayPopoverWindow: NSPanel {
     /// the popover was reopened doesn't hide the new one.
     private var transition = 0
 
+    /// Resize to the content after it changed while open, keeping the
+    /// top-right corner pinned under the status item. Deferred one runloop
+    /// turn so SwiftUI has laid out the new content first.
+    func refit() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isVisible else { return }
+            let size = self.host.fittingSize
+            let f = self.frame
+            guard size != f.size else { return }
+            self.setFrame(NSRect(x: f.maxX - size.width, y: f.maxY - size.height,
+                                 width: size.width, height: size.height), display: true)
+            self.invalidateShadow()
+        }
+    }
+
     func present(below anchor: NSRect) {
         transition &+= 1
         let size = host.fittingSize

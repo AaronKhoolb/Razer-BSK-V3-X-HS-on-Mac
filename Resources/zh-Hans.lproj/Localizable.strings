@@ -492,3 +492,15 @@
 "Click to remap" = "点击重新映射";
 "Handled by mouse firmware / OS" = "由鼠标固件或系统处理";
 "Drag to move this label — click Done to finish" = "拖动以移动此标签，完成后点击“完成”";
+
+/* Labels built from values */
+"DPI Clutch (%lld DPI)" = "DPI 离合（%lld DPI）";
+"Launch: %@" = "启动：%@";
+"Type: \"%@\"" = "输入：“%@”";
+
+/* Device errors shown in the panel */
+"mouse not present (dongle unplugged)" = "未检测到鼠标（接收器已拔出）";
+"IOKit access denied — grant Input Monitoring in System Settings" = "IOKit 访问被拒绝，请在系统设置中授予“输入监控”权限";
+"command not supported by device" = "设备不支持此命令";
+"device reported failure" = "设备报告失败";
+"mouse asleep or unreachable" = "鼠标已休眠或无法连接";

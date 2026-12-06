@@ -245,6 +245,15 @@ struct SliderRow: View {
     var step: Double? = nil
     let minLabel: String
     let maxLabel: String
+    /// This row's own share of `SliderCommitCoordinator.activeDrags`, so a
+    /// row removed mid-drag (pane switch on dongle loss) can give it back.
+    @State private var dragging = false
+
+    private func editingChanged(_ editing: Bool) {
+        guard editing != dragging else { return }
+        dragging = editing
+        SliderCommitCoordinator.editingChanged(editing)
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
@@ -256,12 +265,13 @@ struct SliderRow: View {
                 Group {
                     if let step {
                         Slider(value: $value, in: range, step: step,
-                               onEditingChanged: SliderCommitCoordinator.editingChanged)
+                               onEditingChanged: editingChanged)
                     } else {
                         Slider(value: $value, in: range,
-                               onEditingChanged: SliderCommitCoordinator.editingChanged)
+                               onEditingChanged: editingChanged)
                     }
                 }
+                .onDisappear { if dragging { editingChanged(false) } }
                 HStack {
                     Text(verbatim: minLabel)
                     Spacer()

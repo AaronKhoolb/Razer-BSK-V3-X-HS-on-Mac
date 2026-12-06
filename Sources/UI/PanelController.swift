@@ -20,6 +20,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     private let controller: DeviceController
     private var window: NSWindow?
     func owns(_ w: NSWindow) -> Bool { w === window }
+    /// The app's one panel, for the static Dock-policy check.
+    private static weak var current: PanelController?
     /// Retained handle to the outside-click NSEvent monitor. Installed on
     /// `show`, removed on `hide` — do not leak across shows or macOS
     /// starts firing multiple handlers per click.
@@ -28,6 +30,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     init(status: Status, controller: DeviceController) {
         self.status = status
         self.controller = controller
+        super.init()
+        Self.current = self
     }
 
     /// Tray-icon click handler. Always brings the panel to front instead
@@ -35,7 +39,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// surface it, don't close-then-reopen." Dismissal still works: the
     /// outside-click monitor (installed by `show()`) hides the panel
     /// when the user clicks anywhere outside its frame.
-    func toggle(anchor button: NSStatusBarButton?) {
+    func toggle() {
         if let w = window, w.isVisible {
             // Already up — just re-front it and reactivate. Skip the
             // repositioning pass so we don't yank the panel back to
@@ -43,10 +47,10 @@ final class PanelController: NSObject, NSWindowDelegate {
             bringToFront(w)
             return
         }
-        show(anchor: button)
+        show()
     }
 
-    func show(anchor button: NSStatusBarButton?) {
+    func show() {
         if window == nil { window = build() }
         guard let w = window else { return }
         // Suppress windowDidMove persistence for the duration of this
@@ -165,7 +169,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// - always: the icon stays while the app runs, so the panel can be
     ///   reopened from the Dock or Cmd-Tab.
     static func applyDockPreference() {
-        let panelOpen = NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeKey })
+        let panelOpen = current?.window?.isVisible == true
         let regular: Bool
         switch MenuBarPreference.dockMode {
         case .never: regular = false

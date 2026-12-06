@@ -181,8 +181,8 @@ enum ButtonAction: Codable, Equatable {
         case .syntheticMouse(let s):  return s.label
         case .multimedia(let m):      return m.label
         case .sensitivity(let s):     return s.label
-        case .launch(let t):          return "Launch: \(t.displayName)"
-        case .typeText(let s):        return "Type: \"\(s.prefix(24))\(s.count > 24 ? "…" : "")\""
+        case .launch(let t):          return String(localized: "Launch: \(t.displayName)")
+        case .typeText(let s):        return String(localized: "Type: \"\(s.prefix(24) + (s.count > 24 ? "…" : ""))\"")
         case .hypershiftKey:          return "Razer Hypershift"
         case .modifierKeys(let m, let mode):
             // "Tap %@" / "Hold %@" are the localized format keys.
@@ -457,8 +457,8 @@ final class ButtonMap: ObservableObject {
 
     /// Keys the firmware was told to emit for buttons whose action only the
     /// app can perform but which have no factory macOS event (the DPI
-    /// button). Matched like a learned trigger, echo-checked against the
-    /// mouse's own HID stream so a real keyboard press never fires them.
+    /// button). Matched against the incoming key event and echo-checked
+    /// against the mouse's own HID stream so a real keyboard press never fires them.
     private(set) var firmwareTriggers: [String: KeyTrigger] = [:]
 
     func setFirmwareOwned(_ owned: Set<MouseButton>?, triggers: [MouseButton: KeyTrigger] = [:]) {
@@ -891,7 +891,7 @@ final class ButtonMap: ObservableObject {
             // dozens of events per swipe. Only a real wheel notch counts as
             // scrollUp / scrollDown; ScrollTransformer passes these through
             // too.
-            if event.getIntegerValueField(CGEventField(rawValue: 88)!) != 0 {
+            if event.getIntegerValueField(ScrollTransformer.isContinuousField) != 0 {
                 return Unmanaged.passUnretained(event)
             }
             let dy = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)

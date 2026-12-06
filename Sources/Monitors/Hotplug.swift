@@ -148,9 +148,10 @@ final class Hotplug {
     ///   • **Dongle**: exact VID+PID + `USB` transport. Prevents the BT
     ///     endpoint from being misread as dongle just because Razer happens
     ///     to reuse the VID number.
-    ///   • **Bluetooth**: product name or manufacturer name mentions
-    ///     "basilisk" (case-insensitive) AND transport isn't USB. Any
-    ///     usage page is accepted so we catch consumer/keyboard/mouse
+    ///   • **Bluetooth**: a `Bluetooth` transport plus either the exact
+    ///     Bluetooth VID+PID or a product/manufacturer name that
+    ///     `Razer.matchesProductName` accepts (see `isBluetoothBasilisk`).
+    ///     Any usage page is accepted so we catch consumer/keyboard/mouse
     ///     collections that the BT stack might expose primarily.
     private func classify(devs: Set<IOHIDDevice>) -> ConnectionKind {
         var sawDongle = false

@@ -78,19 +78,26 @@ struct RemapPicker: View {
         isHypershift ? draft.buttons.hypershiftAction(for: button) : draft.buttons.action(for: button)
     }
     @State private var unsupportedNote = false
+
+    /// Save `draft.buttons` now instead of waiting for MainView's debounced
+    /// apply: the event tap picks the change up at once, and it stays on
+    /// disk even if the follow-up HID write fails. Hypershift bindings live
+    /// only in firmware, so the tap needs no update for them.
+    private func persistButtons() {
+        if !isHypershift { ButtonMap.shared.apply(draft.buttons) }
+        SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
+    }
+
     private func commit(_ a: ButtonAction) {
         if isHypershift {
             // The mouse switches layers itself, so the Hypershift layer can
             // only hold what the firmware can perform.
             guard FirmwareBindings.hypershiftSupports(a) else { unsupportedNote = true; return }
             draft.buttons.setHypershift(a, for: button)
-            SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
-            onClose()
-            return
+        } else {
+            draft.buttons.set(a, for: button)
         }
-        draft.buttons.set(a, for: button)
-        ButtonMap.shared.apply(draft.buttons)
-        SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
+        persistButtons()
         onClose()
     }
 
@@ -213,14 +220,9 @@ struct RemapPicker: View {
     }
 
     private func setTurbo(_ t: TurboSettings) {
-        if isHypershift {
-            draft.buttons.setHypershiftTurbo(t, for: button)
-            SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
-            return
-        }
-        draft.buttons.setTurbo(t, for: button)
-        ButtonMap.shared.apply(draft.buttons)
-        SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
+        if isHypershift { draft.buttons.setHypershiftTurbo(t, for: button) }
+        else { draft.buttons.setTurbo(t, for: button) }
+        persistButtons()
     }
 
     private func initialCategory() -> PickerCategory {
@@ -245,9 +247,9 @@ struct RemapPicker: View {
                 // Format-string interpolation via LocalizedStringKey — the
                 // "Remap %@" / "Currently: %@" keys map to zh-Hans in
                 // Localizable.strings with the same positional argument.
-                Text("Remap \(button.label)")
+                Text("Remap \(String(localized: String.LocalizationValue(button.label)))")
                     .font(.system(size: 15, weight: .semibold))
-                Text("Currently: \(current.label)")
+                Text("Currently: \(String(localized: String.LocalizationValue(current.label)))")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer()
@@ -609,10 +611,10 @@ struct RemapPicker: View {
 
             SectionLabel("Modifiers")
             HStack(spacing: 8) {
-                modChip("control", flag: .control)
-                modChip("option",  flag: .option)
-                modChip("shift",   flag: .shift)
-                modChip("command", flag: .command)
+                modChip(.control, flag: .control)
+                modChip(.option,  flag: .option)
+                modChip(.shift,   flag: .shift)
+                modChip(.command, flag: .command)
                 Spacer()
             }
             Text("To bind a modifier on its own, use Modifier Keys.")
@@ -648,30 +650,20 @@ struct RemapPicker: View {
         }
     }
 
-    private func modChip(_ symbol: String, flag: NSEvent.ModifierFlags) -> some View {
+    private func modChip(_ kind: ModifierKeyKind, flag: NSEvent.ModifierFlags) -> some View {
         let on = manualMods.contains(flag)
         return Button {
             if on { manualMods.remove(flag) } else { manualMods.insert(flag) }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .medium))
-                Text(labelFor(flag)).font(.system(size: 12))
+                Image(systemName: kind.symbol).font(.system(size: 12, weight: .medium))
+                Text(LocalizedStringKey(kind.label)).font(.system(size: 12))
             }
             .padding(.horizontal, 12)
             .frame(height: 28)
             .toggleChip(on)
         }
         .buttonStyle(.plain)
-    }
-
-    private func labelFor(_ flag: NSEvent.ModifierFlags) -> String {
-        switch flag {
-        case .control: return "Control"
-        case .option:  return "Option"
-        case .shift:   return "Shift"
-        case .command: return "Command"
-        default:       return ""
-        }
     }
 
     private func keyPickChip(code: UInt16) -> some View {
@@ -721,8 +713,8 @@ struct RemapPicker: View {
         let d = min(18000, max(100, Int((Double(raw) / 50).rounded()) * 50))
         let a = ButtonAction.sensitivity(.clutch(d))
         if isHypershift { draft.buttons.setHypershift(a, for: button) }
-        else { draft.buttons.set(a, for: button); ButtonMap.shared.apply(draft.buttons) }
-        SettingsStore.shared.updateActive { $0.buttons = draft.buttons }
+        else { draft.buttons.set(a, for: button) }
+        persistButtons()
     }
 
     private var sensitivityPane: some View {

@@ -80,10 +80,8 @@ final class GATTBattery: NSObject {
         heldPlaceholder?.cancel(); heldPlaceholder = nil
         if isScanning { manager.stopScan(); isScanning = false }
         scanGeneration &+= 1
-        if let p = peripheral {
-            stopped = true
-            manager.cancelPeripheralConnection(p)
-        }
+        stopped = true
+        if let p = peripheral { manager.cancelPeripheralConnection(p) }
         peripheral = nil
     }
     /// True while the mouse is not on Bluetooth: set by `stop()`, cleared by
@@ -259,7 +257,7 @@ extension GATTBattery: CBCentralManagerDelegate {
                                     rssi RSSI: NSNumber) {
         let name = peripheral.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? ""
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped else { return }
             guard Razer.matchesProductName(name) else { return }
             Log.info(.gatt, "scan discovered \"\(name)\" rssi=\(RSSI)")
             self.manager.stopScan()
@@ -274,6 +272,7 @@ extension GATTBattery: CBCentralManagerDelegate {
         let name = peripheral.name ?? "?"
         Task { @MainActor [weak self] in
             guard let self else { return }
+            if self.stopped { self.manager.cancelPeripheralConnection(peripheral); return }
             Log.info(.gatt, "didConnect: \(name)")
             self.reconnectAttempts = 0
             self.connectedAt = Date()

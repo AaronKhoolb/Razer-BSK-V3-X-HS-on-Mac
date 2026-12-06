@@ -67,8 +67,10 @@ enum SensitivityAction: Codable, Equatable, Hashable {
         switch self {
         case .nextStage:            return "Cycle to next DPI stage"
         case .previousStage:        return "Cycle to previous DPI stage"
-        case .specificStage(let i): return "Go to DPI stage \(i)"
-        case .clutch(let d):        return "DPI Clutch (\(d) DPI)"
+        // Already localized: the views look labels up as keys, and a
+        // filled-in number never matches one.
+        case .specificStage(let i): return String(localized: "Go to DPI stage \(i)")
+        case .clutch(let d):        return String(localized: "DPI Clutch (\(d) DPI)")
         }
     }
 }

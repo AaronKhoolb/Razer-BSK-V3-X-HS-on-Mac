@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         trayController = TrayController(
             status: deviceController.status,
             actions: .init(
-                openPanel: { [weak self] anchor in self?.panelController.toggle(anchor: anchor) },
+                openPanel: { [weak self] in self?.panelController.toggle() },
                 applyQuick: { [weak self] next in self?.deviceController.applyFromMenuBar(next) }
             )
         )
@@ -51,13 +51,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let panel = self?.panelController else { return }
             if let key = NSApp.keyWindow, !panel.owns(key) { return }
-            panel.toggle(anchor: nil)
+            panel.toggle()
         }
     }
     private var launchActivationSeen = false
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        panelController?.toggle(anchor: nil)
+        panelController?.toggle()
         return false
     }
 

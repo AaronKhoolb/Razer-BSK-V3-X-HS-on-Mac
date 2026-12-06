@@ -17,11 +17,6 @@ struct StatusBar: View {
             switch footer {
             case .idle:
                 EmptyView()
-            case .working(let m):
-                ProgressView().controlSize(.small)
-                Text(m)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary)
             case .ok(let m):
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 14))

@@ -59,6 +59,10 @@ struct MainView: View {
     /// would snap the slider backward under their finger. Skipping the
     /// reset for a short window after each edit lets the user's edits win.
     @State private var draftLastEdit: Date = .distantPast
+    /// The value the app last put into `draft` itself (profile switch,
+    /// hardware sync). Its onChange is not a user edit: it must not open
+    /// the hold window or write the same settings straight back.
+    @State private var reseeded: AppSettings? = nil
     private let draftHoldWindow: TimeInterval = 0.6
     /// Slider-drag state coordinator — MainView listens so it can defer
     /// autoApply until every active slider drag has ended (users read
@@ -67,7 +71,7 @@ struct MainView: View {
     @ObservedObject private var sliderCoord = SliderCommitCoordinator.shared
 
     enum FooterState {
-        case idle, working(String), ok(String), error(String)
+        case idle, ok(String), error(String)
         var showsAny: Bool {
             if case .idle = self { return false }; return true
         }
@@ -158,12 +162,11 @@ struct MainView: View {
         // stale committed value.
         .onReceive(status.$settings) { s in
             guard Date().timeIntervalSince(draftLastEdit) > draftHoldWindow else { return }
-            if s != draft { draft = s }
+            reseed(s)
         }
         .onReceive(SettingsStore.shared.$file) { _ in
             guard Date().timeIntervalSince(draftLastEdit) > draftHoldWindow else { return }
-            let cur = SettingsStore.shared.current
-            if cur != draft { draft = cur }
+            reseed(SettingsStore.shared.current)
         }
         // A profile switch (or a fresh "New Profile" that flips activeID)
         // must always re-seed the draft, even if the user was mid-edit —
@@ -173,8 +176,9 @@ struct MainView: View {
         // reproducible as "created a new profile, edited it, went back to
         // the old one — old one had my new edits too".
         .onReceive(SettingsStore.shared.$file.map(\.activeID).removeDuplicates().dropFirst()) { _ in
-            let cur = SettingsStore.shared.current
-            if cur != draft { draft = cur }
+            // DeviceController.applyActiveProfile already writes the new
+            // profile to the mouse.
+            reseed(SettingsStore.shared.current)
             // Clear the edit window too: any pending debounce belongs to
             // the previous profile and shouldn't gate the new one.
             draftLastEdit = .distantPast
@@ -187,6 +191,10 @@ struct MainView: View {
         .onAppear { autoSelectUsablePane() }
         .onChange(of: status.connection) { _, _ in autoSelectUsablePane() }
         .onChange(of: draft) { old, next in
+            if let r = reseeded {
+                reseeded = nil
+                if next == r { return }
+            }
             draftLastEdit = Date()
             // Slider still under the user's finger — mid-drag values are
             // draft-only for now. The `.onChange(of: sliderCoord.activeDrags)`
@@ -214,6 +222,12 @@ struct MainView: View {
         }
     }
 
+    private func reseed(_ s: AppSettings) {
+        guard s != draft else { return }
+        reseeded = s
+        draft = s
+    }
+
     /// Debounce hardware writes so dragging a slider doesn't spam the mouse:
     /// coalesces to ~150 ms — matches Synapse's near-instant feel while still
     /// batching mid-drag ticks into a single HID write. Held on the
@@ -233,10 +247,9 @@ struct MainView: View {
                 }
             } catch is CancellationError {
                 // Superseded by a newer edit; the follow-up task is already
-                // running. Suppress the transient footer flash entirely.
-                await MainActor.run { if case .working = footer { footer = .idle } }
+                // running; nothing to show.
             } catch {
-                await MainActor.run { footer = .error(String(describing: error)) }
+                await MainActor.run { footer = .error(error.localizedDescription) }
             }
         }
     }
@@ -293,7 +306,7 @@ struct MainView: View {
                 // silently — user isn't done editing yet, don't flash a
                 // fake error into the footer.
             } catch {
-                await MainActor.run { footer = .error(String(describing: error)) }
+                await MainActor.run { footer = .error(error.localizedDescription) }
             }
         }
     }
@@ -526,7 +539,6 @@ private struct SidebarHeader: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .onAppear { productImage.load() }
     }
 
     /// Small pill under the product name: connection glyph + subtitle
@@ -572,28 +584,11 @@ private struct SidebarHeader: View {
         case .dongle:    return status.awake ? "circle.fill" : "moon.fill"
         }
     }
-    /// Two-segment status label: transport name + battery percentage
-    /// separated by a middle dot. Composed from `String(localized:)`
-    /// pieces rather than a single interpolated literal — that way the
-    /// individual words go through the .strings lookup even though the
-    /// battery number itself is dynamic. The final composed string is
-    /// then handed to `Text` verbatim (see `statusChip`) to avoid a
-    /// second lookup on the composed value.
+    /// `Status.connectionLabel` (already localized, same wording as the
+    /// tray) plus the battery %. Shown verbatim by `statusChip`.
     private var subtitleText: String {
-        switch status.connection {
-        case .none:
-            return String(localized: "Disconnected")
-        case .bluetooth:
-            let transport = String(localized: "Bluetooth")
-            if let pct = status.battery { return "\(transport) · \(pct)%" }
-            return transport
-        case .dongle:
-            let transport = status.awake
-                ? String(localized: "Dongle")
-                : String(localized: "Dongle · Idle")
-            if let pct = status.battery { return "\(transport) · \(pct)%" }
-            return transport
-        }
+        guard status.connection != .none, let pct = status.battery else { return status.connectionLabel }
+        return "\(status.connectionLabel) · \(pct)%"
     }
 }
 

@@ -66,13 +66,13 @@ final class Service {
         _ = try await device.transact(Razer.idleTimeWrite(minutes: minutes), profile: profile)
     }
 
-    /// Whether the receiver reports the mouse (PID 0x00B9) as linked.
+    /// Whether the receiver reports the mouse (`Razer.productID`) as linked.
     /// nil = the receiver gave no usable answer; callers fall back to
     /// talking to the mouse directly.
     func mouseLinked(profile: RetryProfile = .short) async -> Bool? {
         guard let r = try? await device.transact(Razer.linkStatusRead(), profile: profile),
               let table = Razer.parseLinkStatus(r.args),
-              let st = table[0x00B9] else { return nil }
+              let st = table[Razer.productID] else { return nil }
         return st == 1
     }
 

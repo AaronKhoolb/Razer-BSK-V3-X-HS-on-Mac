@@ -97,6 +97,7 @@ final class DeviceController: ObservableObject {
         autoApplyTask?.cancel();     autoApplyTask = nil
         lightingRAMTask?.cancel();   lightingRAMTask = nil
         lightingFlashTask?.cancel(); lightingFlashTask = nil
+        pendingApply = nil
     }
 
     /// Replace the pending apply with `body`. The slot empties itself when
@@ -911,6 +912,9 @@ final class DeviceController: ObservableObject {
 
     /// Success half of apply(): persist what reached the mouse.
     private func commitApplied(_ committed: AppSettings, _ delta: ApplyDelta, intendedProfileID: UUID) {
+        // A newer apply reached the mouse; a payload parked by an earlier
+        // timed-out apply is now stale and must not replay on next wake.
+        pendingApply = nil
         // Targeted commit: only write the fields THIS apply is
         // responsible for. Lighting fields are written by applyLighting
         // via its own fast path — if the user made a lighting edit
@@ -1005,8 +1009,11 @@ final class DeviceController: ObservableObject {
                 if previousKind == .bluetooth { self.gattBattery.stop() }
                 self.checkedDeviceMode = false
                 // Another host (Synapse on Windows) may have rewritten the
-                // on-board bindings while we were away.
-                self.firmwareBindingsRead = false
+                // on-board bindings while we were away; re-read them on the
+                // next dongle session. Kept while on Bluetooth so
+                // applyWithoutDongle can still tell which buttons the
+                // firmware owns.
+                if kind == .dongle { self.firmwareBindingsRead = false }
             }
             // Surface every transport change as a HUD — but for the
             // "connected" states (dongle / bluetooth) the transport
@@ -1625,7 +1632,9 @@ final class DeviceController: ObservableObject {
             let liveID = SettingsStore.shared.file.activeID
             if pending.id == liveID {
                 Log.info("wake — retrying deferred user apply")
-                Task { [weak self] in
+                // Through the auto-apply slot so a user edit landing now
+                // supersedes the retry instead of racing it.
+                runAutoApply { [weak self] in
                     do { try await self?.apply(pending.settings) }
                     catch { /* apply() logs / re-defers on its own */ }
                 }

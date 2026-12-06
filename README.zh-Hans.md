@@ -22,7 +22,7 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
 断电、拔插 dongle、切到 Windows 之后都还在。
 
 <p align="center">
-  <img src="screenshots/tray.png" width="280" alt="菜单栏" />
+  <img src="screenshots/tray.png" width="380" alt="菜单栏窗口" />
 </p>
 
 ---
@@ -41,9 +41,9 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
 |:---:|:---:|
 | ![灯效](screenshots/lighting.png) | ![电量](screenshots/power.png) |
 
-| Profile | 设备 |
+| Profile | 通用 |
 |:---:|:---:|
-| ![Profile](screenshots/profiles.png) | ![设备](screenshots/device.png) |
+| ![Profile](screenshots/profiles.png) | ![通用](screenshots/general.png) |
 
 ---
 
@@ -53,8 +53,8 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
   鼠标物理 DPI 键的切换同步反映到 UI
 - **回报率** —— 2.4 GHz dongle 下 125 / 500 / 1000 Hz（Bluetooth 下
   macOS 限制到 ~125 Hz）
-- **滚轮** —— 每轴独立反向，速度倍率，~100–400 ms 滑行平滑。Bluetooth
-  下也能用。触控板完全不动。
+- **滚轮** —— 每轴独立反向，速度倍率（0.25–3×），最长约 400 ms 的滑行。
+  Bluetooth 下也能用。触控板完全不动。
 - **按键** —— 右键 / 滚轮键 / 侧键可映射成键盘快捷键、鼠标点击、多媒体键、
   DPI 切换、启动 URL / app / 命令行、输入文字、按住 Modifier 组合、Boss
   key、DPI Clutch。按键设置像 Synapse 一样写进鼠标，包括 Hypershift 层。
@@ -65,13 +65,16 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
 - **电量** —— 30 分钟窗口平滑（避免 AA 电池电压回升假高读数）、Idle-sleep
   时长带写入校验、可配置低电量阈值 + 系统通知 + LED 自动降亮度、Synapse
   的低功耗模式。
-- **Profile** —— 按前台程序自动切换（把 bundle ID 绑到 profile），可配
-  default profile 兜底。可导入 / 导出 `.bskprofile.json`。
-- **设备** —— Firmware、序列号、VID/PID、开机启动、语言（跟随系统 /
-  English / 简体中文）、从鼠标 refresh、显示 settings.json、导出/导入
-  profile。
-- **菜单栏** —— 图标空闲时暗、有输入时亮。旁边的电量数字从三条路里选
-  最新的显示（Razer vendor 协议、BLE GATT、Apple IOPowerSources）。
+- **Profile** —— 按前台程序自动切换（从可搜索的列表里选 app），也可以
+  关掉自动切换、手动选。其他 app 一律用 default profile。可导入 / 导出
+  `.bskprofile.json`。
+- **通用** —— 菜单栏和 Dock 选项、开机启动、语言（跟随系统 / English /
+  简体中文）、硬件信息（固件、序列号、VID/PID）、App 内更新、调试日志和
+  settings.json。
+- **菜单栏** —— 鼠标图标加电量百分比，鼠标休眠时变暗。左键点开小窗口：
+  电量、profile 列表，以及可选的 DPI / 回报率快捷切换；右键是设置 / 关于 /
+  退出（有新版本时多一项"安装更新"）。电量从 Razer vendor 协议、BLE GATT、
+  Apple IOPowerSources 里取最新的一个。
 
 ---
 
@@ -110,7 +113,7 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
 申请。
 
 App 会检查 GitHub 上的新版本，并可以直接在 App 里安装（通用 → 更新，或者
-菜单栏菜单）。
+菜单栏图标的右键菜单）。
 
 ---
 

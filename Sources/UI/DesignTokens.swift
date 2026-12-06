@@ -63,16 +63,11 @@ extension AnyTransition {
 // the refractive glass look automatically.
 
 extension View {
-    /// Rounded-rect background. `tint` is applied as a subtle color wash
-    /// through the glass; nil = neutral.
+    /// Rounded-rect Liquid Glass background.
     @ViewBuilder
-    func liquidGlass(cornerRadius: CGFloat, tint: Color? = nil) -> some View {
+    func liquidGlass(cornerRadius: CGFloat) -> some View {
         if #available(macOS 26.0, *) {
-            if let tint {
-                self.glassEffect(.regular.tint(tint), in: .rect(cornerRadius: cornerRadius))
-            } else {
-                self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
-            }
+            self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
         } else {
             // Pre-26 fallback: the same regularMaterial the app used
             // before, so the visual rhythm doesn't shift on older macOS.

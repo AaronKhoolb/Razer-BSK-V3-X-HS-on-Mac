@@ -20,7 +20,7 @@ final class TrayController: NSObject {
     private var outsideMonitor: Any?
 
     struct Actions {
-        let openPanel: (NSStatusBarButton?) -> Void
+        let openPanel: () -> Void
         let applyQuick: (AppSettings) -> Void
     }
     private let actions: Actions
@@ -72,6 +72,9 @@ final class TrayController: NSObject {
         // Idle / offline: fade the whole item like system extras do for
         // unavailable state, instead of mixing a grey number with a black icon.
         btn.alphaValue = iconState() == .awake ? 1 : 0.45
+        // Quick controls appear / disappear with the connection and the
+        // General toggle; keep an open popover sized to its content.
+        if popover?.isVisible == true { popover?.refit() }
     }
 
     private func iconState() -> TrayIconState {
@@ -134,7 +137,7 @@ final class TrayController: NSObject {
                     openPanel: { [weak self] in
                         guard let self else { return }
                         self.closePopover()
-                        self.actions.openPanel(self.statusItem.button)
+                        self.actions.openPanel()
                     },
                     applyQuick: actions.applyQuick
                 ).environmentObject(status))
@@ -205,7 +208,7 @@ final class TrayController: NSObject {
 
     // MARK: - Menu actions
 
-    @objc private func fireOpen() { actions.openPanel(statusItem.button) }
+    @objc private func fireOpen() { actions.openPanel() }
 
     @objc private func fireAbout() {
         NSApp.activate()

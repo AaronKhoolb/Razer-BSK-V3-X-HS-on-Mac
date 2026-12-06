@@ -98,11 +98,11 @@ struct LightingPane: View {
                 SettingRow("When display is turned off", isOn: $draft.lighting.offWhenDisplayOff)
                 SettingRow("When idle", isOn: $draft.lighting.offWhenIdle)
                 SliderRow(title: "Idle time",
-                          valueText: "\(draft.lighting.idleOffMinutes) min",
+                          valueText: String(localized: "\(draft.lighting.idleOffMinutes) min"),
                           value: Binding(get: { Double(draft.lighting.idleOffMinutes) },
                                          set: { draft.lighting.idleOffMinutes = Int($0.rounded()) }),
                           range: 1...15, step: 1,
-                          minLabel: "1 min", maxLabel: "15 min")
+                          minLabel: String(localized: "1 min"), maxLabel: String(localized: "15 min"))
                     .disabled(!draft.lighting.offWhenIdle)
             }
             GroupFootnote("Turns the LED off and back on when you return. Needs the app running and the HyperSpeed dongle, as in Synapse.")

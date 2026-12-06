@@ -25,6 +25,20 @@ enum DeviceError: Error, CustomStringConvertible {
 }
 
 
+/// What the panel footer shows. `description` stays English for the log.
+extension DeviceError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .notPresent:      return String(localized: "mouse not present (dongle unplugged)")
+        case .notPermitted:    return String(localized: "IOKit access denied — grant Input Monitoring in System Settings")
+        case .ioReturn:        return description
+        case .notSupported:    return String(localized: "command not supported by device")
+        case .failure:         return String(localized: "device reported failure")
+        case .noResponse:      return String(localized: "mouse asleep or unreachable")
+        }
+    }
+}
+
 // ─── Retry profile ────────────────────────────────────────────────────
 //
 // Mirrors Razer Synapse 4's rzDevice25 transport for this mouse, read out of

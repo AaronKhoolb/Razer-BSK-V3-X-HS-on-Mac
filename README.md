@@ -25,7 +25,7 @@ HyperSpeed. This app fills that gap. Everything writes to the mouse's
 a Windows machine.
 
 <p align="center">
-  <img src="screenshots/tray.png" width="280" alt="Tray menu" />
+  <img src="screenshots/tray.png" width="380" alt="Menu bar window" />
 </p>
 
 ---
@@ -44,9 +44,9 @@ a Windows machine.
 |:---:|:---:|
 | ![Lighting](screenshots/lighting.png) | ![Power](screenshots/power.png) |
 
-| Profiles | Device |
+| Profiles | General |
 |:---:|:---:|
-| ![Profiles](screenshots/profiles.png) | ![Device](screenshots/device.png) |
+| ![Profiles](screenshots/profiles.png) | ![General](screenshots/general.png) |
 
 ---
 
@@ -56,8 +56,8 @@ a Windows machine.
   split, physical DPI-cycle button reflected in the UI
 - **Report rate** — 125 / 500 / 1000 Hz on the 2.4 GHz dongle (Bluetooth
   is capped at ~125 Hz by macOS)
-- **Scroll** — reverse direction per axis, speed multiplier, ~100–400 ms
-  smoothing glide. Works over Bluetooth. Trackpad untouched.
+- **Scroll** — reverse direction per axis, speed multiplier (0.25–3×),
+  glide of up to ~400 ms. Works over Bluetooth. Trackpad untouched.
 - **Buttons** — remap right / scroll / side buttons to keystrokes, mouse
   clicks, media keys, DPI cycle, launch URL / app / CLI, type text, hold
   modifiers, boss key, DPI Clutch. Bindings are written to the mouse
@@ -71,14 +71,17 @@ a Windows machine.
   idle-sleep timer with read-back verification, configurable low-battery
   threshold with system notification + auto-dim LED, Synapse's Low Power
   Mode.
-- **Profiles** — auto-switch by focused app (bind bundle IDs to a
-  profile), fallback default profile. Import / export `.bskprofile.json`.
-- **Device** — firmware, serial, VID/PID, launch at login, language
-  (Follow system / English / 简体中文), refresh from mouse, show
-  settings.json, export/import profile.
-- **Menu bar** — icon dims when the mouse idles, brightens on input.
-  Battery pill next to the icon updates from three sources (Razer vendor
-  protocol, BLE GATT, Apple IOPowerSources).
+- **Profiles** — switch by the app in front (pick apps from a searchable
+  list), or turn auto-switch off and pick by hand. A default profile
+  covers every other app. Import / export `.bskprofile.json`.
+- **General** — menu bar and Dock options, launch at login, language
+  (Follow system / English / 简体中文), hardware info (firmware, serial,
+  VID/PID), in-app updates, debug log and settings.json.
+- **Menu bar** — mouse icon with battery %, dimmed while the mouse
+  sleeps. Click it for a window with battery, profiles and (optional)
+  quick DPI and report-rate controls; right-click for Settings / About /
+  Quit (plus Install update when one is out). Battery comes from the Razer vendor protocol, BLE GATT or Apple
+  IOPowerSources, whichever is freshest.
 
 ---
 
@@ -121,7 +124,7 @@ usually after updating from 0.5.0 or older), click the card's Grant
 button: it clears the stale record and asks again.
 
 The app checks GitHub for new releases and can install them in place
-(General → Updates, or the menu bar menu).
+(General → Updates, or the right-click menu of the menu bar icon).
 
 ---
 

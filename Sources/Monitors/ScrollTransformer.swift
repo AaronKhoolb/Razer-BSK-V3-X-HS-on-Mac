@@ -58,7 +58,7 @@ final class ScrollTransformer: @unchecked Sendable {
     /// value 88). Force-unwrapping this on every scroll event was a
     /// hot-path unwrap for a value that's stable per process — a
     /// `static let` computes it once at initialization.
-    private static let isContinuousField: CGEventField = CGEventField(rawValue: 88)!
+    static let isContinuousField: CGEventField = CGEventField(rawValue: 88)!
 
     /// Approx pixels emitted per line-tick at speed=1.0. Chosen to feel
     /// close to macOS's own line-to-pixel conversion for a mouse wheel with
