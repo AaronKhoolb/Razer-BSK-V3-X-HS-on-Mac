@@ -31,16 +31,15 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// True when this pane's writes require the 2.4 GHz dongle transport.
-    /// Over Bluetooth these panes are shown but locked out — the Razer
-    /// transaction protocol isn't reachable so the writes have no effect.
+    /// True when this pane only works over the 2.4 GHz dongle. Over
+    /// Bluetooth the mouse takes lighting and DPI through its Razer GATT
+    /// service (as in Synapse), but has no polling-rate command.
     var requiresDongle: Bool {
         switch self {
-        case .sensitivity, .reporting, .lighting: return true
-        // Power reads battery from macOS's IORegistry over BT, so the
-        // pane is partially usable — the idle-sleep card locks itself
-        // internally when we're not on the dongle.
-        case .power, .scroll, .buttons, .profile, .app: return false
+        case .reporting: return true
+        // Power reads battery over BT too; the idle-sleep card locks
+        // itself when we're not on the dongle.
+        case .sensitivity, .lighting, .power, .scroll, .buttons, .profile, .app: return false
         }
     }
 }
@@ -319,7 +318,7 @@ private struct Sidebar: View {
     @EnvironmentObject var status: Status
 
     /// Sections the current transport can actually configure. Over BT the
-    /// vendor-protocol panes (Sensitivity/Reporting/Lighting) are hidden
+    /// dongle-only pane (Report rate) is hidden
     /// entirely rather than shown-and-dimmed — user asked for clean
     /// "if I can't use it, hide it" behaviour so the sidebar only lists
     /// things that will actually work when clicked. A footer note names
@@ -362,7 +361,7 @@ private struct Sidebar: View {
                     Image(systemName: "info.circle")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
-                    Text("Plug in the dongle for DPI, polling rate, and lighting.")
+                    Text("Plug in the dongle for polling rate and idle sleep.")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)

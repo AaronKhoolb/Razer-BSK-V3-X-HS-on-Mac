@@ -53,7 +53,8 @@ a Windows machine.
 ## Features
 
 - **Sensitivity** — up to 5 DPI stages (100–18000 dpi), per-stage X/Y
-  split, physical DPI-cycle button reflected in the UI
+  split, physical DPI-cycle button reflected in the UI. Works over
+  Bluetooth too.
 - **Report rate** — 125 / 500 / 1000 Hz on the 2.4 GHz dongle (Bluetooth
   is capped at ~125 Hz by macOS)
 - **Scroll** — reverse direction per axis, speed multiplier (0.25–3×),
@@ -66,7 +67,8 @@ a Windows machine.
 - **Lighting** — scroll-wheel LED effects (Static, Breath, Spectrum,
   Wave, Reactive), full RGB, wave direction, reactive speed. Interactive
   edits go to RAM so flash wear stays bounded. Switch the LED off when
-  the display sleeps or after an idle period.
+  the display sleeps or after an idle period. Works over Bluetooth too,
+  through the same Razer GATT service Synapse uses.
 - **Power** — battery smoothed over 30 min (hides AA voltage recovery),
   idle-sleep timer with read-back verification, configurable low-battery
   threshold with system notification + auto-dim LED, Synapse's Low Power
@@ -110,8 +112,10 @@ Requires macOS 14 (Sonoma) or newer, Apple Silicon.
   dongle (DPI, poll rate, lighting, idle timer, battery).
 - **Accessibility** — required for button remap and scroll smoothing
   (both use a CGEventTap).
-- **Bluetooth** (optional) — for reading battery over BLE when the
-  dongle isn't plugged in.
+- **Bluetooth** (optional) — over Bluetooth the app reads battery and
+  sets DPI and lighting. Report rate, idle sleep, Low Power Mode and
+  on-board bindings still need the dongle (the mouse refuses them over
+  Bluetooth, and Synapse doesn't offer them there either).
 - **Notifications** (optional) — for the low-battery alert.
 
 Panels that need a missing permission show an in-app card with a

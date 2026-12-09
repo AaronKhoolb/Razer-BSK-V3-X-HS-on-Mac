@@ -24,7 +24,7 @@ struct TrayPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if showQuickControls && status.connection == .dongle {
+            if showQuickControls && status.connection != .none {
                 separator
                 quickControls
             }
@@ -87,12 +87,14 @@ struct TrayPopover: View {
                segmentWidth: Self.quickSegment)
             .padding(.horizontal, 8).padding(.bottom, 8)
 
+            if status.connection == .dongle {
             sectionHeader("Report rate")
             PillPicker(selection: Binding(
                 get: { s.pollRateHz },
                 set: { v in var n = store.current; n.pollRateHz = v; applyQuick(n) }
             ), options: [(125, "125"), (500, "500"), (1000, "1000")], segmentWidth: Self.quickSegment)
             .padding(.horizontal, 8).padding(.bottom, 8)
+            }
         }
     }
 

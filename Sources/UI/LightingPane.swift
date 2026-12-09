@@ -105,7 +105,7 @@ struct LightingPane: View {
                           minLabel: String(localized: "1 min"), maxLabel: String(localized: "15 min"))
                     .disabled(!draft.lighting.offWhenIdle)
             }
-            GroupFootnote("Turns the LED off and back on when you return. Needs the app running and the HyperSpeed dongle, as in Synapse.")
+            GroupFootnote("Turns the LED off and back on when you return. Needs the app running, as in Synapse.")
         }
     }
 

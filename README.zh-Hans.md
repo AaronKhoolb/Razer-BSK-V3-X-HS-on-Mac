@@ -50,7 +50,7 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
 ## 功能
 
 - **灵敏度** —— 最多 5 个 DPI 档位（100–18000 dpi），每档独立 X/Y，
-  鼠标物理 DPI 键的切换同步反映到 UI
+  鼠标物理 DPI 键的切换同步反映到 UI。Bluetooth 下也能用。
 - **回报率** —— 2.4 GHz dongle 下 125 / 500 / 1000 Hz（Bluetooth 下
   macOS 限制到 ~125 Hz）
 - **滚轮** —— 每轴独立反向，速度倍率（0.25–3×），最长约 400 ms 的滑行。
@@ -61,7 +61,8 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
   Turbo（连点）1–20 Hz 由鼠标固件执行。
 - **灯效** —— 滚轮 LED 效果（Static / Breath / Spectrum / Wave / Reactive），
   全 RGB、Wave 方向、Reactive 速度。拖动时只写 RAM 不占 flash 寿命。
-  显示器关闭或闲置一段时间后自动关灯。
+  显示器关闭或闲置一段时间后自动关灯。Bluetooth 下也能用，走的是
+  Synapse 同一套 Razer GATT 服务。
 - **电量** —— 30 分钟窗口平滑（避免 AA 电池电压回升假高读数）、Idle-sleep
   时长带写入校验、可配置低电量阈值 + 系统通知 + LED 自动降亮度、Synapse
   的低功耗模式。
@@ -101,7 +102,9 @@ Razer 官方 Synapse 至今没有 Basilisk V3 X HyperSpeed 的 macOS 版本，�
 - **Input Monitoring** —— 通过 dongle 发 HID feature report 用的
   （DPI、回报率、灯效、休眠、电量）。
 - **Accessibility** —— 按键重映射和滚动平滑用的（都走 CGEventTap）。
-- **蓝牙**（可选）—— 当 dongle 没接的时候，用来读 BLE 电量。
+- **蓝牙**（可选）—— 蓝牙下可以读电量、调 DPI 和灯效。回报率、休眠时间、
+  低功耗模式和板载按键仍需 dongle（鼠标在蓝牙下不接受这些命令，Synapse
+  蓝牙下也不提供）。
 - **通知**（可选）—— 低电量提醒用的。
 
 如果哪个面板缺权限，app 里会显示一张卡片 + "Grant" 按钮直接跳到对应

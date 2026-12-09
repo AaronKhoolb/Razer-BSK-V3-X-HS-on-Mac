@@ -20,6 +20,9 @@ final class DeviceController: ObservableObject {
     /// on this specific Mac none of the four registry paths work.
     /// Reading GATT directly is what Apple's System Settings itself does.
     private let gattBattery: GATTBattery
+    /// Razer vendor protocol over Bluetooth (Synapse's rzDevice30). Rides
+    /// on GATTBattery's connection; lighting and DPI go through it on BT.
+    private let ble: RazerBLE
     /// Watches focused-app changes so we can auto-switch profiles when
     /// the user opens one that's bound to a specific profile.
     private let appSwitchWatcher: AppSwitchWatcher
@@ -101,6 +104,16 @@ final class DeviceController: ObservableObject {
         // an edit the footer already called "Saved" (disk still has the old
         // values), so sleep or a transport round trip must not drop it. The
         // wake retry checks its profile ID itself.
+    }
+
+    /// Where lighting and DPI writes go: the dongle's HID protocol, or the
+    /// Bluetooth GATT channel once it is up. nil = no way to reach the mouse.
+    private var vendor: VendorChannel? {
+        switch status.connection {
+        case .dongle:    return service
+        case .bluetooth: return ble.isReady ? ble : nil
+        case .none:      return nil
+        }
     }
 
     /// Replace the pending apply with `body`. The slot empties itself when
@@ -222,6 +235,8 @@ final class DeviceController: ObservableObject {
         hotplug = Hotplug()
         input   = InputActivity()
         gattBattery = GATTBattery()
+        ble = RazerBLE()
+        gattBattery.vendor = ble
         appSwitchWatcher = AppSwitchWatcher(
             excludeBundleID: Bundle.main.bundleIdentifier
         )
@@ -242,6 +257,14 @@ final class DeviceController: ObservableObject {
         // GATT feeds smoothed battery over Bluetooth only. On the dongle
         // the vendor-protocol read is authoritative, and GATT is stopped
         // whenever the connection leaves Bluetooth.
+        ble.onReadyChange = { [weak self] ready in
+            guard let self, ready, self.status.connection == .bluetooth else { return }
+            // Same rule as the dongle: the Mac's profile wins. Push it now
+            // that lighting and DPI can reach the mouse.
+            self.lastApplied = nil
+            self.lastRAMLighting = nil
+            self.applyActiveProfile(reason: "bluetooth vendor channel ready")
+        }
         gattBattery.onBattery = { [weak self] pct in
             guard let self, self.status.connection == .bluetooth else { return }
             self.setSmoothedBattery(pct)
@@ -420,11 +443,10 @@ final class DeviceController: ObservableObject {
     /// Called on two triggers:
     ///  • Profile switch (SettingsStore.activeID change) — user picked a
     ///    different profile from the sidebar or tray menu.
-    ///  • Hotplug into `.dongle` — the vendor protocol only works over the
-    ///    2.4 GHz dongle, so a profile switch that happened while we were on
-    ///    BT (or offline) couldn't push DPI/poll/idle/lighting. This is the
-    ///    make-up call: push whatever the app-side profile says now that the
-    ///    dongle is back.
+    ///  • Hotplug into `.dongle`, or the Bluetooth vendor channel coming up —
+    ///    a profile switch made while the mouse was unreachable couldn't
+    ///    push anything. This is the make-up call. Bluetooth only carries
+    ///    lighting and DPI; poll rate, idle and low power wait for the dongle.
     ///
     /// Software-side fields (buttons/scroll/status.settings/low-battery
     /// watcher) apply synchronously — they have no failure path and belong
@@ -473,8 +495,8 @@ final class DeviceController: ObservableObject {
         // hardware already matches the new profile (typical after a switch
         // between two profiles that happen to share DPI, or after a hotplug
         // where the mouse's onboard state was already the target), no HID
-        // writes actually fire. Over BT, `apply()` commits software-side and
-        // no-ops the vendor writes.
+        // writes actually fire. Over BT, `apply()` writes lighting and DPI
+        // through the GATT channel and commits the rest software-side.
         runAutoApply { [weak self] in
             guard let self else { return }
             do {
@@ -599,12 +621,12 @@ final class DeviceController: ObservableObject {
         // Capture the write-target profile so a mid-flight switch can't
         // steer this payload into a different profile's disk record.
         let intendedProfileID = SettingsStore.shared.file.activeID
-        // Bluetooth: vendor commands don't reach the mouse. Commit to disk
-        // only on the final flash commit — mid-drag RAM ticks stay
-        // ephemeral so a paused-mid-drag user doesn't end up with a
-        // random-intermediate color persisted to disk. The LED will pick
-        // up the settled state on the next dongle write.
-        guard status.connection == .dongle else {
+        // No channel to the mouse (offline, or Bluetooth before the Razer
+        // GATT service is up): commit to disk only on the final flash
+        // commit — mid-drag RAM ticks stay ephemeral so a paused-mid-drag
+        // user doesn't end up with a random-intermediate color persisted
+        // to disk. The LED picks up the settled state on the next push.
+        guard let ch = vendor else {
             if commitToFlash,
                SettingsStore.shared.file.activeID == intendedProfileID {
                 SettingsStore.shared.updateActive { $0.lighting = lighting }
@@ -623,11 +645,11 @@ final class DeviceController: ObservableObject {
             // don't need to double-write brightness if it hasn't moved.
             let prev = lastApplied?.lighting
             if prev?.effect != lighting.effect {
-                try await service.setLightingEffect(lighting.effect, storage: .onboard)
+                try await ch.writeEffect(lighting.effect, storage: .onboard)
                 lastApplied?.lighting.effect = lighting.effect
             }
             if prev?.brightness != lighting.brightness {
-                try await service.setBrightnessPercent(lighting.brightness, storage: .onboard)
+                try await ch.writeBrightness(percent: lighting.brightness, storage: .onboard)
                 lastApplied?.lighting.brightness = lighting.brightness
                 lightsHeldOff = false
             }
@@ -651,10 +673,10 @@ final class DeviceController: ObservableObject {
             // on the same intermediate color doesn't hit the radio twice.
             let prev = lastRAMLighting ?? lastApplied?.lighting
             if prev?.effect != lighting.effect {
-                try await service.setLightingEffect(lighting.effect, storage: .ram)
+                try await ch.writeEffect(lighting.effect, storage: .ram)
             }
             if prev?.brightness != lighting.brightness {
-                try await service.setBrightnessPercent(lighting.brightness, storage: .ram)
+                try await ch.writeBrightness(percent: lighting.brightness, storage: .ram)
                 lightsHeldOff = false
             }
             lastRAMLighting = lighting
@@ -670,12 +692,10 @@ final class DeviceController: ObservableObject {
     func setActiveStage(_ index: Int) async throws {
         let previous = status.settings
         guard previous.dpi.stages.indices.contains(index - 1) else { return }
-        // Vendor protocol is dongle-only. Refuse over BT (or fully offline)
-        // rather than firing a HID transaction that would throw `.notPresent`
-        // and roll the UI back — the sidebar and tray menu already hide the
-        // DPI controls in that case, so this is defence in depth for any
-        // programmatic caller (e.g. a bound button action arriving over BT).
-        guard status.connection == .dongle else { throw DeviceError.notPresent }
+        // Refuse when nothing reaches the mouse (offline, or Bluetooth before
+        // its vendor channel is up) rather than rolling the UI back after a
+        // failed write.
+        guard let ch = vendor else { throw DeviceError.notPresent }
         let previousActive = previous.dpi.activeStage
         let intendedProfileID = SettingsStore.shared.file.activeID
         // Optimistic UI so the badge highlights instantly. Targeted write —
@@ -683,7 +703,7 @@ final class DeviceController: ObservableObject {
         // via applyLighting's fast path.
         status.settings.dpi.activeStage = index
         do {
-            try await service.setDPIStages(active: index, stages: previous.dpi.stages.map { ($0.x, $0.y) })
+            try await ch.writeDPIStages(active: index, stages: previous.dpi.stages.map { ($0.x, $0.y) })
         } catch {
             // Hardware never changed — roll the UI back so the badge doesn't
             // lie about what the mouse is doing.
@@ -736,13 +756,18 @@ final class DeviceController: ObservableObject {
         // One call → one tap rebuild.
         ButtonMap.shared.applyProfile(buttons: settings.buttons, scroll: settings.scroll)
 
-        // Vendor writes only reach the mouse via the dongle. Over BT (or
-        // fully disconnected) commit the software-side fields to disk and
-        // stop — no HID transactions will succeed and we shouldn't stage
-        // partial "committed" state as if they had. Lighting is committed
-        // via applyLighting's own path (which also works over BT for the
-        // disk-persistence half of the write), so we skip it here to
-        // avoid clobbering a concurrent lighting edit.
+        // Bluetooth with the Razer GATT channel up: lighting and DPI reach
+        // the mouse, the rest (poll rate, idle, low power, bindings) has no
+        // Bluetooth command — Synapse doesn't offer them there either.
+        if status.connection == .bluetooth, ble.isReady {
+            try await applyOverBluetooth(settings, intendedProfileID: intendedProfileID)
+            return
+        }
+        // No vendor channel (offline, or Bluetooth before the GATT service
+        // is up): commit the software-side fields to disk and stop — we
+        // shouldn't stage partial "committed" state as if writes had
+        // landed. Lighting is committed via applyLighting's own path, so we
+        // skip it here to avoid clobbering a concurrent lighting edit.
         guard status.connection == .dongle else {
             applyWithoutDongle(settings, intendedProfileID: intendedProfileID)
             return
@@ -850,16 +875,75 @@ final class DeviceController: ObservableObject {
         }
         mergeNonLighting(from: settings)
         status.error = nil
-        // Can't write bindings without the dongle. Keep firmware
-        // ownership only where the mouse already holds the planned
-        // binding; the rest goes through the event tap until the next
-        // dongle connection syncs them.
+        keepFirmwareOwnedBindings(settings.buttons)
+    }
+
+    /// Bindings can only be written over the dongle. Keep firmware
+    /// ownership only where the mouse already holds the planned binding;
+    /// the rest goes through the event tap until the next dongle
+    /// connection syncs them.
+    private func keepFirmwareOwnedBindings(_ buttons: ButtonMappings) {
         if firmwareBindingsRead {
-            let onMouse = FirmwareBindings.normalPlan(settings.buttons)
+            let onMouse = FirmwareBindings.normalPlan(buttons)
                 .filter { firmwareBindingsOnMouse[SlotKey(button: $0.button, layer: .normal)] == $0.binding }
             let owned = onMouse.filter(\.firmwareOwned).map(\.button)
             ButtonMap.shared.setFirmwareOwned(Set(owned), triggers: hostTriggers(onMouse))
         }
+    }
+
+    /// apply() over Bluetooth with the Razer GATT channel up. Writes the
+    /// lighting and DPI deltas, commits what landed, and treats every other
+    /// vendor field (poll rate, idle, low power, bindings) as app-side: the
+    /// mouse has no Bluetooth command for them, so they stay on disk and go
+    /// out on the next dongle connection, whose `lastApplied` reset makes
+    /// that push a full one.
+    private func applyOverBluetooth(_ settings: AppSettings, intendedProfileID: UUID) async throws {
+        let prev = lastApplied
+        let delta = ApplyDelta(from: prev, to: settings)
+        Log.info("apply (BT) Δ dpi=\(delta.dpi) light=\(delta.light) bright=\(delta.bright)")
+        var committed = lastApplied ?? SettingsStore.shared.current
+        // Everything without a Bluetooth command is taken as-is.
+        committed.buttons = settings.buttons
+        committed.scroll = settings.scroll
+        committed.hotspotOverrides = settings.hotspotOverrides
+        committed.calloutOverrides = settings.calloutOverrides
+        committed.lowBattery = settings.lowBattery
+        committed.pollRateHz = settings.pollRateHz
+        committed.idleMinutes = settings.idleMinutes
+        do {
+            if delta.light {
+                try await ble.writeEffect(settings.lighting.effect, storage: .onboard)
+                committed.lighting.effect = settings.lighting.effect
+            }
+            if delta.bright {
+                try await ble.writeBrightness(percent: settings.lighting.brightness, storage: .onboard)
+                committed.lighting.brightness = settings.lighting.brightness
+                lightsHeldOff = false
+            }
+            if delta.dpi {
+                try await ble.writeDPIStages(active: settings.dpi.activeStage,
+                                             stages: settings.dpi.stages.map { ($0.x, $0.y) })
+                committed.dpi = settings.dpi
+                lastStageReadAt = Date()
+            }
+        } catch {
+            mergeLastApplied(from: committed, lightChanged: delta.light, brightChanged: delta.bright)
+            if case DeviceError.noResponse = error {
+                // Same as the dongle path: park it for the next wake.
+                pendingApply = (id: intendedProfileID, settings: settings)
+                Log.info("apply (BT) deferred: no reply; will retry on next wake")
+                return
+            }
+            status.error = String(describing: error)
+            Log.error("apply (BT) failed at partial commit: \(error)")
+            throw error
+        }
+        // enterDongle clears lastApplied, so the next dongle session still
+        // writes poll rate, idle and low power even though they count as
+        // committed here.
+        commitApplied(committed, delta, intendedProfileID: intendedProfileID)
+        keepFirmwareOwnedBindings(settings.buttons)
+        status.error = nil
     }
 
     /// The HID write sequence of apply(). Each field that reached the mouse
@@ -1252,7 +1336,7 @@ final class DeviceController: ObservableObject {
             .combineLatest(status.$connection)
             .removeDuplicates { $0 == $1 }
             .sink { [weak self] idleOn, conn in
-                self?.setLightsOffTimer(running: idleOn && conn == .dongle)
+                self?.setLightsOffTimer(running: idleOn && conn != .none)
             }
     }
     private var lightsOffWatch: AnyCancellable?
@@ -1291,18 +1375,18 @@ final class DeviceController: ObservableObject {
     private var lightsOffBusy = false
     private func updateLightsOff() {
         let want = lightsShouldBeOff
-        guard want != lightsHeldOff, !lightsOffBusy, status.connection == .dongle else {
-            if status.connection != .dongle { lightsHeldOff = false }
+        guard want != lightsHeldOff, !lightsOffBusy, let ch = vendor else {
+            if vendor == nil { lightsHeldOff = false }
             return
         }
         lightsOffBusy = true
         Task {
             defer { self.lightsOffBusy = false }
             // An asleep mouse has its LED off already; nothing to write.
-            if await self.service.mouseLinked() == false { return }
+            if self.status.connection == .dongle, await self.service.mouseLinked() == false { return }
             let target = want ? 0 : (self.lastDimmedBrightness ?? self.status.settings.lighting.brightness)
             do {
-                try await self.service.setBrightnessPercent(target, storage: .ram)
+                try await ch.writeBrightness(percent: target, storage: .ram)
                 self.lightsHeldOff = want
                 Log.info("switch-off lighting: LED \(want ? "off" : "restored to \(target)%") (display asleep=\(self.displayAsleep))")
             } catch {
@@ -1372,7 +1456,7 @@ final class DeviceController: ObservableObject {
     /// from input-activity — silent on error since this is a convenience
     /// path, not a critical read.
     private func reconcileActiveStage() async {
-        guard status.connection == .dongle, !applyInFlight, !reconcileInFlight else { return }
+        guard let ch = vendor, !applyInFlight, !reconcileInFlight else { return }
         reconcileInFlight = true
         // Advance the timestamp up-front so the foreground/input paths gate
         // on when we STARTED, not when we finished — a slow mouse would
@@ -1392,7 +1476,7 @@ final class DeviceController: ObservableObject {
         // can't steer this reconcile write into the wrong profile.
         let intendedProfileID = SettingsStore.shared.file.activeID
         do {
-            let hw = try await service.dpiStages(profile: .short)
+            let hw = try await ch.readDPIStages()
             lastStageReadAt = Date()
             guard !hw.stages.isEmpty else { return }
             guard status.settings.dpi.activeStage == intendedActive else {
@@ -1465,12 +1549,11 @@ final class DeviceController: ObservableObject {
     // ticks are no-ops: a foreground tick reconciles the DPI stage every
     // 1.5 s but sends the dongle keep-alive only every `dongleKeepaliveTTL`.
 
-    /// Chosen cadence for the current state. Panel-visible + dongle is the
-    /// only path that benefits from the fast cadence — BT with the panel
-    /// open would just wake the CPU every 1.5 s to no-op on stage reconcile
-    /// (BT has no vendor protocol) so we keep it at background too.
+    /// Chosen cadence for the current state. Fast only while the panel is
+    /// open and a vendor channel (dongle or Bluetooth GATT) can reconcile
+    /// the DPI stage; background otherwise.
     private var pumpInterval: TimeInterval {
-        (panelVisible && status.connection == .dongle)
+        (panelVisible && vendor != nil)
             ? pumpForegroundInterval
             : pumpBackgroundInterval
     }
@@ -1528,6 +1611,13 @@ final class DeviceController: ObservableObject {
             // the radio. GATT push takes over when it can — poking GATT
             // here is only for cases where a paired-off/on toggle dropped
             // the subscription.
+            // Same DPI-button reconcile as the dongle while the panel is
+            // open, once the Razer GATT channel is up.
+            if panelVisible && ble.isReady && !applyInFlight && !reconcileInFlight
+               && now.timeIntervalSince(lastStageReadAt) >= stageReconcileTTL
+               && now.timeIntervalSince(lastReconcileFailedAt) >= reconcileFailureCooldown {
+                Task { await self.reconcileActiveStage() }
+            }
             if now.timeIntervalSince(lastBTBatteryPollAt) >= btBatteryPollTTL {
                 lastBTBatteryPollAt = now
                 pollBluetoothBattery()
@@ -1630,7 +1720,7 @@ final class DeviceController: ObservableObject {
         // has already fired via `applyActiveProfile("profile switch")`
         // (and, if it also deferred, it will have overwritten
         // `pendingApply` with its own tagged payload).
-        if waking, let pending = pendingApply, status.connection == .dongle {
+        if waking, let pending = pendingApply, vendor != nil {
             pendingApply = nil
             let liveID = SettingsStore.shared.file.activeID
             if autoApplyTask != nil || applyInFlight {
@@ -1654,7 +1744,7 @@ final class DeviceController: ObservableObject {
         // regardless of whether the app panel is open. Guarded by the
         // same `reconcileInFlight` + advanced `lastStageReadAt` pair as
         // the pump path, so worst case is 1 read per activityStageReconcileTTL.
-        if status.connection == .dongle
+        if vendor != nil
            && !applyInFlight && !reconcileInFlight
            && Date().timeIntervalSince(lastStageReadAt) >= activityStageReconcileTTL
            && Date().timeIntervalSince(lastReconcileFailedAt) >= reconcileFailureCooldown {
@@ -2146,12 +2236,12 @@ final class DeviceController: ObservableObject {
     /// `target` is computed by the watcher at decision time so mid-Task
     /// brightness changes don't get folded into the dim math.
     private func applyLowBatteryDim(target: Int) async {
-        guard status.connection == .dongle else { return }
+        guard let ch = vendor else { return }
         if lastDimmedBrightness == target { return }
         // LED is held off; remember the dim level for when it comes back.
         if lightsHeldOff { lastDimmedBrightness = target; return }
         do {
-            try await service.setBrightnessPercent(target, storage: .ram)
+            try await ch.writeBrightness(percent: target, storage: .ram)
             lastDimmedBrightness = target
             Log.info("low-battery: dimmed LED to \(target)% (RAM)")
         } catch {
@@ -2163,10 +2253,10 @@ final class DeviceController: ObservableObject {
     /// don't spam flash — the value already lives on the mouse's onboard
     /// state; this just repaints the RAM copy.
     private func restoreLightingAfterLowBattery() async {
-        guard status.connection == .dongle, !lightsHeldOff else { return }
+        guard let ch = vendor, !lightsHeldOff else { return }
         let target = status.settings.lighting.brightness
         do {
-            try await service.setBrightnessPercent(target, storage: .ram)
+            try await ch.writeBrightness(percent: target, storage: .ram)
             Log.info("low-battery cleared: restored LED to \(target)% (RAM)")
         } catch {
             Log.warn("low-battery: restore write failed: \(error)")

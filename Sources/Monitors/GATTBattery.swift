@@ -44,6 +44,10 @@ final class GATTBattery: NSObject {
     private var manager: CBCentralManager!
     private var peripheral: CBPeripheral?
 
+    /// Razer vendor channel on the same connection. Set by DeviceController;
+    /// gets the Razer service's characteristics and its notifications.
+    var vendor: RazerBLE?
+
     /// Reconnect attempt count for exponential backoff on didDisconnect.
     /// Reset on any successful discovery or on radio poweredOn transition.
     fileprivate var reconnectAttempts: Int = 0
@@ -83,6 +87,7 @@ final class GATTBattery: NSObject {
         stopped = true
         if let p = peripheral { manager.cancelPeripheralConnection(p) }
         peripheral = nil
+        vendor?.detach()
     }
     /// True while the mouse is not on Bluetooth: set by `stop()`, cleared by
     /// the next `refresh()`. Starts true so launching on the dongle doesn't
@@ -209,7 +214,7 @@ final class GATTBattery: NSObject {
         peripheral = p
         p.delegate = self
         if p.state == .connected {
-            p.discoverServices([batteryService, deviceInfoService])
+            p.discoverServices([batteryService, deviceInfoService, RazerBLEFrame.service])
         } else {
             manager.connect(p, options: nil)
         }
@@ -247,6 +252,7 @@ extension GATTBattery: CBCentralManagerDelegate {
                 // `isScanning` stays true and `refresh()` skips forever.
                 if self.isScanning { self.manager.stopScan(); self.isScanning = false }
                 self.peripheral = nil
+                self.vendor?.detach()
             }
         }
     }
@@ -288,7 +294,7 @@ extension GATTBattery: CBCentralManagerDelegate {
             // Kick discovery for battery AND device info in one call — the
             // scan path did battery only, and DIS (firmware/serial) would
             // then never populate over BT without a follow-up refresh.
-            peripheral.discoverServices([self.batteryService, self.deviceInfoService])
+            peripheral.discoverServices([self.batteryService, self.deviceInfoService, RazerBLEFrame.service])
             // The 120 s safety-net re-read is driven by the
             // DeviceController pump — see `rereadBatteryLevel()`.
         }
@@ -302,6 +308,7 @@ extension GATTBattery: CBCentralManagerDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             Log.info(.gatt, "didDisconnect: \(name)\(errMsg.map { " — \($0)" } ?? "")")
+            self.vendor?.detach()
             if self.stopped { return }
             // BT stack sometimes drops the peripheral during radio nap.
             // Reconnect with exponential backoff so an out-of-range or
@@ -339,6 +346,9 @@ extension GATTBattery: CBPeripheralDelegate {
             for s in (peripheral.services ?? []) {
                 if s.uuid == self.batteryService {
                     peripheral.discoverCharacteristics([self.batteryLevel], for: s)
+                } else if s.uuid == RazerBLEFrame.service {
+                    peripheral.discoverCharacteristics(
+                        [RazerBLEFrame.write, RazerBLEFrame.notify], for: s)
                 } else if s.uuid == self.deviceInfoService {
                     // Firmware + serial live under the standard Device
                     // Information Service on well-behaved BLE devices.
@@ -364,12 +374,33 @@ extension GATTBattery: CBPeripheralDelegate {
                 if c.uuid == self.batteryLevel {
                     peripheral.readValue(for: c)
                     peripheral.setNotifyValue(true, for: c)
+                } else if c.uuid == RazerBLEFrame.notify {
+                    // Subscribed first; the channel opens once the
+                    // subscription is confirmed (didUpdateNotificationState).
+                    peripheral.setNotifyValue(true, for: c)
                 } else if c.uuid == self.firmwareRevision
                        || c.uuid == self.serialNumber {
                     // One-shot read; these strings don't change at runtime.
                     peripheral.readValue(for: c)
                 }
             }
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral,
+                                didUpdateNotificationStateFor characteristic: CBCharacteristic,
+                                error: Error?) {
+        guard characteristic.uuid == RazerBLEFrame.notify else { return }
+        let on = characteristic.isNotifying
+        let errMsg = error.map { "\($0)" }
+        let write = characteristic.service?.characteristics?.first { $0.uuid == RazerBLEFrame.write }
+        Task { @MainActor [weak self] in
+            guard let self, !self.stopped else { return }
+            guard on, let write else {
+                Log.warn(.gatt, "Razer notify subscription failed: \(errMsg ?? "write characteristic missing")")
+                return
+            }
+            self.vendor?.attach(peripheral, write: write)
         }
     }
 
@@ -381,6 +412,10 @@ extension GATTBattery: CBPeripheralDelegate {
         let uuid = characteristic.uuid
         Task { @MainActor [weak self] in
             guard let self, let data = value, !data.isEmpty else { return }
+            if uuid == RazerBLEFrame.notify {
+                self.vendor?.receive([UInt8](data))
+                return
+            }
             if uuid == self.batteryLevel {
                 let pct = Int(data[0])
                 // Raw pre-smoothing reading. The smoothed value lands

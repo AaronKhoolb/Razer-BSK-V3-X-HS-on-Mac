@@ -15,7 +15,7 @@
 "Polling rate" = "轮询率";
 
 /* ─── Sidebar footnote (BT-only mode) ─────────────────────────── */
-"Plug in the dongle for DPI, polling rate, and lighting." = "接入 HyperSpeed 接收器可配置 DPI、轮询率与灯效。";
+"Plug in the dongle for polling rate and idle sleep." = "接入 HyperSpeed 接收器可配置轮询率与休眠时间。";
 
 /* ─── Bluetooth banner ─────────────────────────────────────────── */
 "Connected over Bluetooth — idle-sleep needs the dongle." = "已通过蓝牙连接 — 休眠时间需接入 HyperSpeed 接收器。";
@@ -378,7 +378,7 @@
 "Clutch DPI" = "离合 DPI";
 "Switch off lighting" = "关闭灯光";
 "When display is turned off" = "显示器关闭时";
-"Turns the LED off and back on when you return. Needs the app running and the HyperSpeed dongle, as in Synapse." = "关闭滚轮灯，你回来时自动打开。和 Synapse 一样，需要 App 在运行，并且通过 HyperSpeed 接收器连接。";
+"Turns the LED off and back on when you return. Needs the app running, as in Synapse." = "关闭滚轮灯，你回来时自动打开。和 Synapse 一样，需要 App 在运行。";
 
 /* Permissions */
 "Input Monitoring permission required" = "需要输入监控权限";
@@ -450,7 +450,7 @@
 "Shown only while this window is open." = "只在这个窗口打开时显示。";
 "Always shown. Open this window from the Dock or Cmd-Tab." = "一直显示，可以从 Dock 或 Cmd-Tab 打开这个窗口。";
 "When hidden, open BSK V3 X HS from Finder or Spotlight." = "隐藏后，可以从访达或聚焦搜索打开 BSK V3 X HS。";
-"Sensitivity and report rate in the menu bar window. Needs the dongle." = "在菜单栏窗口里调灵敏度和轮询率，需要接收器。";
+"Sensitivity and report rate in the menu bar window. Report rate needs the dongle." = "在菜单栏窗口里调灵敏度和轮询率，轮询率需要接收器。";
 "Logs every button press, scroll tick and Bluetooth change. The log grows fast." = "记录每次按键、滚动和蓝牙变化，日志增长很快。";
 "Log and settings" = "日志与设置";
 "Device info" = "设备信息";

@@ -254,7 +254,7 @@ struct AppPane: View {
             SettingRow("Show battery percentage", isOn: $menuBarBatteryPercentage)
                 .disabled(!menuBarVisible)
             SettingRow("Quick controls in the menu bar",
-                       detail: "Sensitivity and report rate in the menu bar window. Needs the dongle.",
+                       detail: "Sensitivity and report rate in the menu bar window. Report rate needs the dongle.",
                        isOn: $menuBarQuickControls)
                 .disabled(!menuBarVisible)
             SettingRow("Show in Dock", detail: LocalizedStringKey(dockModeDetail)) {
