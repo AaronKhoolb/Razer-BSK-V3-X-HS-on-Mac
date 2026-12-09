@@ -1,8 +1,12 @@
 import Foundation
 @preconcurrency import CoreBluetooth
 
-/// Read battery via the standard Bluetooth Low Energy GATT Battery
-/// Service (0x180F / characteristic 0x2A19). This is Apple's own path for
+/// The app's Bluetooth LE connection to the mouse. It reads battery via
+/// the standard GATT Battery Service (0x180F / characteristic 0x2A19),
+/// firmware and serial from the Device Information Service, and hands the
+/// Razer vendor service (52401523) to `RazerBLE` for lighting and DPI.
+///
+/// Battery: the standard Battery Service This is Apple's own path for
 /// rendering the Bluetooth battery pill in System Settings for HID
 /// accessories — it works on any Mac where the BT stack advertises the
 /// service, regardless of whether macOS's HID driver bothered to
@@ -15,9 +19,9 @@ import Foundation
 /// fine as a HID device, but battery-level look-ups return nothing.
 ///
 /// This class opens the mouse directly through CoreBluetooth, discovers
-/// the Battery Service, subscribes to the Battery Level characteristic,
-/// and calls `onBattery` on the main actor whenever a fresh value lands.
-/// Requires `NSBluetoothAlwaysUsageDescription` in Info.plist — macOS
+/// the services above, subscribes to Battery Level and the Razer notify
+/// characteristic, and calls `onBattery` on the main actor whenever a
+/// fresh value lands. Requires `NSBluetoothAlwaysUsageDescription` in Info.plist — macOS
 /// prompts for Bluetooth permission on first use.
 @MainActor
 final class GATTBattery: NSObject {
@@ -35,8 +39,8 @@ final class GATTBattery: NSObject {
     private let batteryLevel   = CBUUID(string: "2A19")
     /// Device Information Service — standard BLE service that exposes
     /// firmware version, serial number, manufacturer etc as read-only
-    /// characteristics. Over the Razer dongle we get these via the
-    /// vendor protocol; over BT we lean on this instead.
+    /// characteristics. Over the dongle the vendor protocol supplies
+    /// them; over BT this and `RazerBLE.readSerial` do.
     private let deviceInfoService = CBUUID(string: "180A")
     private let firmwareRevision  = CBUUID(string: "2A26")
     private let serialNumber      = CBUUID(string: "2A25")
@@ -109,7 +113,15 @@ final class GATTBattery: NSObject {
         guard s == .poweredOn else { return }
         // If we already have a live peripheral with the characteristic
         // subscribed, do nothing — notifications will push new values.
-        if peripheral?.state == .connected { return }
+        if let p = peripheral, p.state == .connected {
+            // Connected but the Razer channel never came up (discovery or
+            // subscription failed): try that part again.
+            if let v = vendor, !v.isReady {
+                Log.info(.gatt, "refresh: connected without vendor channel — rediscovering")
+                p.discoverServices([RazerBLEFrame.service])
+            }
+            return
+        }
         connectBasilisk()
         if peripheral == nil { startScan() }
     }
@@ -353,8 +365,7 @@ extension GATTBattery: CBPeripheralDelegate {
                     // Firmware + serial live under the standard Device
                     // Information Service on well-behaved BLE devices.
                     // Nothing forces the mouse to expose them, but if it
-                    // does we surface them so the Device pane doesn't
-                    // have to show "Dongle only" over BT.
+                    // does we surface them on the Device pane.
                     peripheral.discoverCharacteristics(
                         [self.firmwareRevision, self.serialNumber], for: s)
                 }
@@ -397,10 +408,21 @@ extension GATTBattery: CBPeripheralDelegate {
         Task { @MainActor [weak self] in
             guard let self, !self.stopped else { return }
             guard on, let write else {
-                Log.warn(.gatt, "Razer notify subscription failed: \(errMsg ?? "write characteristic missing")")
+                Log.warn(.gatt, "Razer notify subscription off: \(errMsg ?? (on ? "write characteristic missing" : "unsubscribed"))")
+                // Without notifications every command would time out.
+                self.vendor?.detach()
                 return
             }
             self.vendor?.attach(peripheral, write: write)
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral,
+                                didWriteValueFor characteristic: CBCharacteristic,
+                                error: Error?) {
+        guard characteristic.uuid == RazerBLEFrame.write, let error else { return }
+        Task { @MainActor [weak self] in
+            self?.vendor?.writeFailed(error)
         }
     }
 

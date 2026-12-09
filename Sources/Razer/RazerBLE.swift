@@ -76,6 +76,27 @@ enum RazerBLEFrame {
         }
     }
 
+    /// Inverse of `effectData`, for the Get Chroma Effect (0x10/0x83)
+    /// reply. nil for effects the app doesn't model.
+    static func parseEffect(_ d: [UInt8]) -> LightingEffect? {
+        guard d.count >= 4 else { return nil }
+        let rgb = d.count >= 7 ? RGB(r: d[4], g: d[5], b: d[6]) : nil
+        switch d[0] {
+        case 0: return .off
+        case 1: return rgb.map { .static($0) }
+        case 2: return rgb.map { .breath($0) }
+        case 3: return .spectrum
+        case 4: return .wave(direction: d[1] == Razer.WaveDirection.leftToRight.rawValue ? .leftToRight : .rightToLeft)
+        case 5: return rgb.map { .reactive($0, speed: Int(max(1, min(4, d[2])))) }
+        default: return nil
+        }
+    }
+
+    /// 0-255 → the nearest 0-100 % that `brightnessByte` maps back to it.
+    static func brightnessPercent(byte: UInt8) -> Int {
+        (0...100).first { brightnessByte(percent: $0) >= byte } ?? 100
+    }
+
     /// 0-100 % → the wire's 0-255, as Synapse does (floor(p / 100 * 255)).
     static func brightnessByte(percent: Int) -> UInt8 {
         UInt8(max(0, min(100, percent)) * 255 / 100)
@@ -100,7 +121,10 @@ enum RazerBLEFrame {
     static func parseDPIStages(_ d: [UInt8]) -> DPIStagesRead? {
         guard d.count >= 2 else { return nil }
         let count = min(5, Int(d[1]))
-        guard d.count >= 2 + count * 7 else { return nil }
+        // Each stage is 7 bytes (id, x, y, 2 padding), but the mouse drops
+        // the last stage's final padding byte: 5 stages arrive as 36 bytes,
+        // not 37. Only id + x + y (5 bytes) are needed per stage.
+        guard count > 0, d.count >= 2 + (count - 1) * 7 + 5 else { return nil }
         var out: [(index: Int, x: Int, y: Int)] = []
         for i in 0..<count {
             let o = 2 + i * 7
@@ -143,8 +167,9 @@ extension Service: VendorChannel {
 // is on Bluetooth: GATTBattery discovers the Razer service, hands the two
 // characteristics over with `attach`, and forwards every notification on
 // 52401525 to `receive`. One command is in flight at a time; replies are
-// matched by transaction id so a late answer to a timed-out command is
-// dropped.
+// matched by transaction id, and after a timeout the channel waits a
+// moment before the next command so a late answer can't be read as the
+// next reply's data.
 
 @MainActor
 final class RazerBLE: VendorChannel {
@@ -172,6 +197,7 @@ final class RazerBLE: VendorChannel {
     /// land in 30–90 ms.
     private let replyTimeout: TimeInterval = 1.5
     private let attempts = 2
+    private let drainDelay: UInt64 = 300_000_000
 
     func attach(_ p: CBPeripheral, write: CBCharacteristic) {
         peripheral = p
@@ -180,6 +206,13 @@ final class RazerBLE: VendorChannel {
         isReady = true
         Log.info(.gatt, "vendor channel ready (Razer service 52401523)")
         onReadyChange?(true)
+    }
+
+    /// A write to 52401524 was rejected (ATT error). Without this the
+    /// command would only fail after the reply timeout.
+    func writeFailed(_ error: Error) {
+        Log.warn(.gatt, "vendor write failed: \(error.localizedDescription)")
+        fail(DeviceError.failure)
     }
 
     func detach() {
@@ -210,9 +243,9 @@ final class RazerBLE: VendorChannel {
         case .notSupported:
             finish(.failure(DeviceError.notSupported))
         case .new, .busy, .failure, .timeout, .none:
-            // 3 is sent first for every command while the mouse works on
-            // it; the final status follows. Anything else: wait for the
-            // timeout and retry.
+            // Over BLE status 3 (`.failure` in the HID enum) means "working
+            // on it" and comes first for every command; the final status
+            // follows. Anything else: wait for the timeout and retry.
             break
         }
     }
@@ -241,6 +274,23 @@ final class RazerBLE: VendorChannel {
                            data: RazerBLEFrame.dpiStagesData(active: active, stages: stages))
     }
 
+    /// Stored lighting effect and brightness (0x10/0x83, 0x10/0x85).
+    func readLighting() async throws -> (effect: LightingEffect, brightness: Int) {
+        let e = try await send(cls: 0x10, id: 0x83, profile: 1, region: RazerBLEFrame.scrollWheel, data: [])
+        let b = try await send(cls: 0x10, id: 0x85, profile: 1, region: RazerBLEFrame.scrollWheel, data: [])
+        guard let effect = RazerBLEFrame.parseEffect(e), let byte = b.first else { throw DeviceError.failure }
+        return (effect, RazerBLEFrame.brightnessPercent(byte: byte))
+    }
+
+    /// Serial number (01/83), e.g. "PM2616H30403795".
+    func readSerial() async throws -> String {
+        let d = try await send(cls: 0x01, id: 0x83, profile: 0, region: 0, data: [])
+        let s = String(decoding: d.prefix { $0 != 0 }, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { throw DeviceError.failure }
+        return s
+    }
+
     // MARK: Sending
 
     /// Queue a command behind any in flight and return the reply data.
@@ -252,12 +302,24 @@ final class RazerBLE: VendorChannel {
             return try await self.perform(cls: cls, id: id, profile: profile, region: region, data: data)
         }
         tail = Task { _ = try? await job.value }
-        return try await job.value
+        // The job is unstructured, so pass the caller's cancellation on:
+        // a cancelled auto-apply must not keep the radio busy.
+        return try await withTaskCancellationHandler {
+            try await job.value
+        } onCancel: {
+            job.cancel()
+        }
     }
 
     private func perform(cls: UInt8, id: UInt8, profile: UInt8, region: UInt8, data: [UInt8]) async throws -> [UInt8] {
         var lastError: Error = DeviceError.noResponse
         for attempt in 0..<attempts {
+            try Task.checkCancellation()
+            if attempt > 0 {
+                // Let a late reply to the timed-out attempt arrive while
+                // nothing is pending, so it is dropped.
+                try await Task.sleep(nanoseconds: drainDelay)
+            }
             guard let p = peripheral, p.state == .connected, let w = writeChar else {
                 throw DeviceError.notPresent
             }
@@ -266,7 +328,8 @@ final class RazerBLE: VendorChannel {
             let header = RazerBLEFrame.header(tid: t, cls: cls, id: id, profile: profile,
                                               region: region, dataCount: data.count)
             do {
-                return try await withCheckedThrowingContinuation { cont in
+                return try await withTaskCancellationHandler {
+                  try await withCheckedThrowingContinuation { cont in
                     pending = Pending(tid: t, cont: cont)
                     p.writeValue(Data(header), for: w, type: .withResponse)
                     var off = 0
@@ -281,6 +344,12 @@ final class RazerBLE: VendorChannel {
                         guard let self, self.pending?.tid == t else { return }
                         self.finish(.failure(DeviceError.noResponse))
                     }
+                  }
+                } onCancel: {
+                    Task { @MainActor [weak self] in
+                        guard let self, self.pending?.tid == t else { return }
+                        self.finish(.failure(CancellationError()))
+                    }
                 }
             } catch DeviceError.noResponse {
                 lastError = DeviceError.noResponse
@@ -288,6 +357,8 @@ final class RazerBLE: VendorChannel {
                 continue
             }
         }
+        // Same drain before the next queued command.
+        try? await Task.sleep(nanoseconds: drainDelay)
         throw lastError
     }
 

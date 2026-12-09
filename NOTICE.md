@@ -46,16 +46,12 @@ The tray-bar mouse icon and the SF Symbols used throughout the UI are
 Apple SF Symbols (system-provided) — usage governed by the SF Symbols
 license.
 
-The `Resources/mouse.png` diagram image is a product photograph — provided
-solely to render an accurate diagram of the physical button layout for the
-remap UI. If Razer would prefer this asset not be redistributed, please
-file an issue and the maintainer will replace it with a hand-drawn
-diagram.
-
 ## Product photo
 
-The mouse photo shown in the app is Razer's official product image. It is
-not included in this repository: the app downloads it from Razer's server
-(`apps.razer.com`, the same file Razer Synapse loads) on first launch and
-caches it locally. If the download fails, the bundled illustration
-(`Resources/mouse.png`) is used. The photo is © Razer Inc.
+The mouse photo shown in the app is Razer's product image, © Razer Inc.
+The app downloads the current one from Razer's server (`apps.razer.com`,
+the same file Razer Synapse loads) on first launch and caches it locally.
+A copy is bundled as `Resources/mouse.png` for when the download fails,
+and is also used to draw the button-layout diagram in the remap UI. If
+Razer would prefer this asset not be redistributed, please file an issue
+and the maintainer will replace it with a hand-drawn diagram.

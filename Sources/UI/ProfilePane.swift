@@ -199,10 +199,10 @@ struct ProfilePane: View {
     private func suggestNewProfileName() -> String {
         // Match Synapse: "Profile 2", "Profile 3", … avoiding collisions.
         var n = store.file.profiles.count + 1
-        var candidate = "Profile \(n)"
+        var candidate = String(localized: "Profile \(n)")
         while store.file.profiles.contains(where: { $0.name == candidate }) {
             n += 1
-            candidate = "Profile \(n)"
+            candidate = String(localized: "Profile \(n)")
         }
         return candidate
     }
@@ -230,7 +230,13 @@ struct ProfilePane: View {
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try store.importProfile(from: Data(contentsOf: url))
+            let r = try store.importProfile(from: Data(contentsOf: url))
+            if r.removedLaunches > 0 {
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Profile imported")
+                alert.informativeText = String(localized: "Buttons set to run a command or open a file were cleared, for safety. Set them again if you need them.")
+                alert.runModal()
+            }
         } catch {
             showError("Import failed", error)
         }

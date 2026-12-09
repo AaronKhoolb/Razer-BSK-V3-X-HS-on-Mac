@@ -298,6 +298,28 @@ struct ButtonMappings: Codable, Equatable {
         if t.enabled { hypershiftTurbo[b.rawValue] = t } else { hypershiftTurbo.removeValue(forKey: b.rawValue) }
     }
 
+    /// Clear launch bindings that run a Terminal command or open anything
+    /// other than an http(s) link. Used on profile import, where the file
+    /// may come from someone else. Returns how many were cleared.
+    mutating func sanitizeForImport() -> Int {
+        func unsafe(_ a: ButtonAction) -> Bool {
+            guard case .launch(let t) = a else { return false }
+            if t.runInTerminal { return true }
+            let scheme = URL(string: t.url)?.scheme?.lowercased()
+            return scheme != "http" && scheme != "https"
+        }
+        var removed = 0
+        for b in MouseButton.allCases where unsafe(action(for: b)) {
+            set(.passthrough, for: b)
+            removed += 1
+        }
+        for (k, a) in hypershift where unsafe(a) {
+            hypershift.removeValue(forKey: k)
+            removed += 1
+        }
+        return removed
+    }
+
     /// Per-button turbo (rate-fire). Keyed by MouseButton.rawValue.
     /// Absent key = turbo disabled.
     var turbo: [String: TurboSettings] = [:]
@@ -478,7 +500,6 @@ final class ButtonMap: ObservableObject {
         return mappings.action(for: b)
     }
 
-    private var activeTriggers: [String: KeyTrigger] { firmwareTriggers }
     @Published var accessibilityTrusted: Bool = false
 
     private var tap: CFMachPort?
@@ -675,7 +696,7 @@ final class ButtonMap: ObservableObject {
         // Firmware-remapped side buttons emit keys instead of mouse events.
         // Only listen for keyDown when we actually have a trigger to match —
         // otherwise typing anywhere would wake this app on every keystroke.
-        if !activeTriggers.isEmpty {
+        if !firmwareTriggers.isEmpty {
             types.insert(.keyDown)
         }
         // Scroll transform also lives on this tap. When it's on we need
@@ -959,7 +980,7 @@ final class ButtonMap: ObservableObject {
     /// Which MouseButton (if any) is bound to a specific keyboard-event
     /// trigger. Used for firmware-remapped side buttons that emit keys.
     private func matchKeyTrigger(keyCode: UInt16, flags: CGEventFlags) -> (MouseButton, ButtonAction)? {
-        let triggers = activeTriggers
+        let triggers = firmwareTriggers
         for b in MouseButton.allCases {
             switch triggers[b.rawValue] {
             case .some(let t) where t.keyCode == keyCode && t.matches(flags):
@@ -1169,8 +1190,6 @@ final class ButtonMap: ObservableObject {
 
     // MARK: - Event synthesis helpers
 
-    /// Post a key-down followed by a delayed key-up. The 2 ms gap gives
-    /// target apps' text input pipelines a beat to register each event
     // ─── Own-event marker ────────────────────────────────────────────
     // Every event we synthesize below gets stamped with this magic value
     // on its `CGEventSource.userData`. The tap callback checks the field
@@ -1189,8 +1208,10 @@ final class ButtonMap: ObservableObject {
         return src
     }
 
-    /// instead of coalescing them at high Turbo rates. asyncAfter (not
-    /// usleep) so we don't stall the runloop the tap callback runs on.
+    /// Post a key-down followed by a delayed key-up. The 2 ms gap gives
+    /// target apps' text input pipelines a beat to register each event
+    /// instead of coalescing them. asyncAfter (not usleep) so we don't
+    /// stall the runloop the tap callback runs on.
     private func postKeyStroke(_ keyCode: CGKeyCode, flags: CGEventFlags) {
         let src = stampedSource()
         let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true)

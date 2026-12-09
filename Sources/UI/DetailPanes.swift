@@ -48,12 +48,12 @@ struct ReportingPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsGroup {
-                SettingRow("Polling rate",
+                SettingRow("Report rate",
                            detail: "Higher rates lower latency and use a little more battery.") {
                     PillPicker(selection: $hz, options: [(125, "125 Hz"), (500, "500 Hz"), (1000, "1000 Hz")])
                 }
             }
-            GroupFootnote("Bluetooth is capped at ~125 Hz on macOS. Connect via the 2.4 GHz dongle for 500 or 1000 Hz.")
+            GroupFootnote("On Bluetooth the mouse runs at about 125 Hz; the dongle allows 500 and 1000 Hz.")
         }
     }
 }
@@ -120,9 +120,7 @@ struct PowerPane: View {
                     }
                 }
             }
-            GroupFootnote(status.connection == .bluetooth
-                          ? "1× AA. macOS refreshes the reading every ~30 s."
-                          : "1× AA. Smoothed over 30 min to hide AA voltage recovery.")
+            GroupFootnote("1× AA. Smoothed over 30 min to hide AA voltage recovery.")
         }
         VStack(alignment: .leading, spacing: 6) {
             SettingsGroup("Idle sleep") {
@@ -135,8 +133,8 @@ struct PowerPane: View {
                     .disabled(status.connection != .dongle)
                 ValueRow("Mouse reports", status.idleActual.map { String(localized: "\($0) min") } ?? "—")
             }
-            if status.connection == .bluetooth {
-                GroupFootnote("Requires the HyperSpeed dongle.")
+            if status.connection != .dongle {
+                GroupFootnote("Needs the dongle.")
             } else if let actual = status.idleActual, actual != draft.idleMinutes {
                 GroupFootnote("Mouse reports \(actual) min — firmware may ignore custom idle time.")
             } else {
@@ -151,6 +149,7 @@ struct PowerPane: View {
                                          set: { draft.lowBattery.lowPowerPercent = Int(($0 / 5).rounded()) * 5 }),
                           range: 5...100,
                           minLabel: "5%", maxLabel: "100%")
+                    .disabled(status.connection != .dongle)
                 SliderRow(title: "Warn below",
                           valueText: "\(draft.lowBattery.threshold)%",
                           value: Binding(get: { Double(draft.lowBattery.threshold) },
@@ -164,7 +163,9 @@ struct PowerPane: View {
                            detail: "Halves LED brightness to extend AA life.",
                            isOn: $draft.lowBattery.dimLEDEnabled)
             }
-            GroupFootnote("Low Power Mode is stored in the mouse: below the level it lowers tracking speed and sensor acceleration.")
+            GroupFootnote(status.connection == .dongle
+                          ? "Low Power Mode is stored in the mouse: below the level it lowers tracking speed and sensor acceleration."
+                          : "Low Power Mode needs the dongle. The warning and LED dim work on any connection.")
         }
     }
     private var fill: Color {
@@ -177,27 +178,31 @@ struct DevicePane: View {
     @EnvironmentObject var status: Status
     @EnvironmentObject var controller: DeviceController
 
+    private static let product = "Razer Basilisk V3 X HyperSpeed"
+    private static let vidPid = "0x1532 / 0x00B9"
+
     private var connectionLabel: String {
         switch status.connection {
-        case .none:      return "Offline"
+        case .none:      return String(localized: "Disconnected")
+        case .bluetooth: return String(localized: "Bluetooth")
+        case .dongle:    return String(localized: "HyperSpeed dongle (2.4 GHz)")
+        }
+    }
+    /// Plain English for the copied report, whatever the UI language.
+    private var connectionForReport: String {
+        switch status.connection {
+        case .none:      return "Disconnected"
         case .bluetooth: return "Bluetooth"
         case .dongle:    return "HyperSpeed dongle (2.4 GHz)"
         }
     }
-    /// Firmware / serial row value. Over BT the vendor protocol isn't
-    /// reachable so we show an explicit "Dongle only" label instead of a
-    /// bare em-dash — it makes the pane feel intentional rather than broken.
-    private func vendorReadValue(_ raw: String?) -> String {
-        if let s = raw { return s }
-        return status.connection == .bluetooth ? "Dongle only" : "—"
-    }
 
     var body: some View {
         SettingsGroup("Hardware") {
-            ValueRow("Product", "Razer Basilisk V3 X HyperSpeed")
-            ValueRow("USB VID / PID", "0x1532 / 0x00B9")
-            ValueRow("Firmware", vendorReadValue(status.firmware.map { "v\($0)" }))
-            ValueRow("Serial", vendorReadValue(status.serial))
+            ValueRow("Product", Self.product)
+            ValueRow("USB VID / PID", Self.vidPid)
+            ValueRow("Firmware", status.firmware.map { "v\($0)" } ?? "—")
+            ValueRow("Serial", status.serial ?? "—")
             ValueRow("Connection", connectionLabel)
             SettingRow("Device info") {
                 HStack(spacing: 8) {
@@ -206,17 +211,17 @@ struct DevicePane: View {
                         .help({
                             switch status.connection {
                             case .dongle:    return LocalizedStringKey("Re-read onboard settings")
-                            case .bluetooth: return LocalizedStringKey("Re-read battery")
+                            case .bluetooth: return LocalizedStringKey("Re-read battery, serial and DPI")
                             case .none:      return LocalizedStringKey("Mouse not connected")
                             }
                         }())
                     Button("Copy") {
                         let info = [
-                            "Product: Razer Basilisk V3 X HyperSpeed",
-                            "VID/PID: 0x1532 / 0x00B9",
+                            "Product: \(Self.product)",
+                            "VID/PID: \(Self.vidPid)",
                             "Firmware: \(status.firmware.map { "v\($0)" } ?? "—")",
                             "Serial: \(status.serial ?? "—")",
-                            "Connection: \(connectionLabel)",
+                            "Connection: \(connectionForReport)",
                             "Battery: \(status.battery.map { "\($0)%" } ?? "—")",
                         ].joined(separator: "\n")
                         NSPasteboard.general.clearContents()
@@ -337,6 +342,7 @@ struct AppPane: View {
 }
 
 struct ButtonsPane: View {
+    @EnvironmentObject var status: Status
     @Binding var draft: AppSettings
     @State private var selected: MouseButton? = nil
     @State private var layer: Razer.ButtonLayer = .normal
@@ -463,6 +469,9 @@ struct ButtonsPane: View {
         .sheet(item: $selected) { btn in
             RemapPicker(button: btn, layer: layer, draft: $draft) { selected = nil }
         }
+        if status.connection == .bluetooth {
+            GroupFootnote("On Bluetooth, Hypershift, Turbo and the DPI button's binding are saved here and written to the mouse the next time the dongle is connected.")
+        }
     }
 }
 
@@ -486,14 +495,14 @@ private struct AccessibilityGate: View {
 }
 
 /// Shown above every pane while Input Monitoring is missing: without it the
-/// app can't talk to the dongle at all, so no pane works.
+/// app can't reach the mouse through the dongle.
 struct InputMonitoringGate: View {
     @ObservedObject private var permissions = Permissions.shared
     var body: some View {
         if !permissions.inputMonitoringGranted {
             PermissionCard(
                 title: "Input Monitoring permission required",
-                detail: "Without it the app can't talk to the mouse over the dongle.",
+                detail: "Without it the app can't reach the mouse through the dongle.",
                 button: "Grant Input Monitoring",
                 action: { Permissions.shared.fixInputMonitoring() }
             )

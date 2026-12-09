@@ -1,7 +1,8 @@
 import Foundation
 
-// High-level API on top of Device. All setters use onboard storage so changes
-// survive mouse sleep and dongle replug.
+// High-level API on top of Device. Setters write onboard storage so changes
+// survive mouse sleep and dongle replug; the lighting setters also take
+// `.ram` for interactive drags.
 
 struct FirmwareVersion { let major: UInt8; let minor: UInt8; var string: String { "\(major).\(minor)" } }
 struct DPIStagesRead   { let active: Int; let stages: [(index: Int, x: Int, y: Int)] }

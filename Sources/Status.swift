@@ -1,11 +1,12 @@
 import Foundation
 import Combine
 
-/// How the mouse is reachable right now. Vendor-command features
-/// (DPI/lighting/poll rate/battery/idle) go through the 2.4 GHz dongle only
-/// — over Bluetooth the mouse enumerates under a different VID/PID and the
-/// Razer transaction protocol is not exposed. Software-side features
-/// (button remap, scroll transform) work identically on both transports.
+/// How the mouse is reachable right now. The dongle carries every Razer
+/// vendor command (HID feature reports). Bluetooth carries lighting, DPI
+/// and the serial over Razer's GATT service, and battery over the standard
+/// Battery Service; poll rate, idle sleep, Low Power Mode and on-board
+/// bindings are dongle-only. Software-side features (button remap, scroll
+/// transform) work identically on both transports.
 enum ConnectionKind: String, Codable {
     case none, dongle, bluetooth
 }

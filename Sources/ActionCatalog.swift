@@ -85,7 +85,7 @@ enum SensitivityAction: Codable, Equatable, Hashable {
 
 struct TurboSettings: Codable, Equatable {
     var enabled: Bool
-    /// Repetitions per second, 1-30 as in Synapse.
+    /// Repetitions per second; the picker offers 1-20.
     var rate: Int
 
     static let disabled = TurboSettings(enabled: false, rate: 15)

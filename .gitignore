@@ -22,3 +22,10 @@ Package.resolved
 # Local overrides
 *.local
 *.local.*
+
+# Reverse-engineering material and signing keys stay local
+RE/
+*.p12
+*.pem
+*.key
+*.cer

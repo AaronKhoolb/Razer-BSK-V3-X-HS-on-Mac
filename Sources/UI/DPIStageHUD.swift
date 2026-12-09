@@ -167,7 +167,7 @@ extension SystemHUD {
             // looking like an empty outline.
             icon = "cable.connector"
             tint = .blue
-            title = String(localized: "Connected")
+            title = String(localized: "Dongle")
         case .bluetooth:
             // `dot.radiowaves.left.and.right` is the canonical wireless
             // pairing glyph in macOS Control Center and always renders

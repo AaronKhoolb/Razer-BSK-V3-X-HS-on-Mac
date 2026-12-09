@@ -64,4 +64,38 @@ final class RazerBLEFrameTests: XCTestCase {
     func testParseDPIStagesRejectsShortData() {
         XCTAssertNil(RazerBLEFrame.parseDPIStages([0x03, 0x05, 0x01]))
     }
+
+    func testParseEffectRoundTrip() {
+        let cases: [LightingEffect] = [.off, .static(RGB(r: 68, g: 217, b: 34)), .breath(RGB(r: 1, g: 2, b: 3)),
+                                       .spectrum, .wave(direction: .leftToRight), .wave(direction: .rightToLeft),
+                                       .reactive(RGB(r: 9, g: 8, b: 7), speed: 3)]
+        for e in cases {
+            XCTAssertEqual(RazerBLEFrame.parseEffect(RazerBLEFrame.effectData(e)), e)
+        }
+        // Real reply from the mouse after "Static": 01 00 00 01 44 D9 22
+        XCTAssertEqual(RazerBLEFrame.parseEffect([1, 0, 0, 1, 0x44, 0xD9, 0x22]), .static(RGB(r: 68, g: 217, b: 34)))
+        XCTAssertNil(RazerBLEFrame.parseEffect([8, 0, 0, 0]))
+    }
+
+    func testBrightnessPercentRoundTrip() {
+        for p in 0...100 {
+            XCTAssertEqual(RazerBLEFrame.brightnessPercent(byte: RazerBLEFrame.brightnessByte(percent: p)), p)
+        }
+        // The mouse's stored 0x0A is the app's 4 %.
+        XCTAssertEqual(RazerBLEFrame.brightnessPercent(byte: 0x0A), 4)
+    }
+
+    /// The mouse's real 0B/84 reply: 36 bytes, the last stage one byte short.
+    func testParseDPIStagesRealReply() {
+        let reply: [UInt8] = [0x03, 0x05,
+            0x01, 0x90, 0x01, 0x90, 0x01, 0, 0,
+            0x02, 0x20, 0x03, 0x20, 0x03, 0, 0,
+            0x03, 0x40, 0x06, 0x40, 0x06, 0, 0,
+            0x04, 0x80, 0x0C, 0x80, 0x0C, 0, 0,
+            0x05, 0x00, 0x19, 0x00, 0x19, 0]
+        XCTAssertEqual(reply.count, 36)
+        let r = RazerBLEFrame.parseDPIStages(reply)
+        XCTAssertEqual(r?.active, 3)
+        XCTAssertEqual(r?.stages.map(\.x), [400, 800, 1600, 3200, 6400])
+    }
 }

@@ -34,13 +34,13 @@
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Open Terminal and run the command you assigned to a mouse button.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Read the mouse's battery level over Bluetooth.</string>
+	<string>Read the mouse's battery and set its DPI and lighting over Bluetooth.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License.</string>
 	<key>NSInputMonitoringUsageDescription</key>
-	<string>Read the mouse's battery, DPI, and lighting state, and detect when it wakes. Without this the app cannot talk to the mouse at all.</string>
+	<string>Talk to the mouse through the HyperSpeed dongle (DPI, report rate, lighting, battery) and detect when it wakes.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

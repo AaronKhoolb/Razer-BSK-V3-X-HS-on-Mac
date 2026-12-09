@@ -8,7 +8,6 @@ cd "$(dirname "$0")"
 
 APP_NAME="BSK V3 X HS"
 BIN_NAME="BSKV3XHS"
-BUNDLE_ID="local.bskv3xhs"
 OUT_DIR="build"
 APP_DIR="$OUT_DIR/$APP_NAME.app"
 
@@ -52,7 +51,7 @@ done
 # Pick a stable code-signing identity so macOS TCC keeps permissions
 # (Input Monitoring, Accessibility) across rebuilds. Preference order:
 #   0) The project's "BSK V3 X HS Release" cert (maintainer only)
-#   1) An Apple Development / Apple Distribution cert (from Xcode)
+#   1) An Apple Development cert (from Xcode)
 #   2) The self-signed "BSK V3 X HS Dev" cert (from setup-cert.sh)
 #   3) Ad-hoc (falls back — requires re-granting permissions per rebuild)
 # No -v: it lists only trusted identities and hides the self-signed
@@ -70,8 +69,9 @@ first_match() {
 
 # The release cert is self-signed and not trusted as a root, so `-v` (valid
 # only) hides it; look it up by its fixed SHA-1 instead. codesign accepts it.
+# Same value as Updater.releaseCertSHA1 (UpdaterTests checks they match).
 RELEASE_CERT_SHA1="A0B1A540DCD011B804F89A8D06CC7B2F2775472D"
-if /usr/bin/security find-identity -p codesigning | /usr/bin/grep -q "$RELEASE_CERT_SHA1"; then
+if /usr/bin/grep -qi "$RELEASE_CERT_SHA1" <<<"$IDENTITIES"; then
     IDENTITY="$RELEASE_CERT_SHA1"
     # Same signer as the GitHub releases, so a local build and a release
     # share one set of macOS permission grants and the in-app updater
@@ -81,10 +81,6 @@ elif IDENTITY=$(first_match '"Apple Development: [^"]+"') && [ -n "$IDENTITY" ];
     echo "→ Code signing with Apple Development identity"
 elif IDENTITY=$(first_match '"BSK V3 X HS Dev"') && [ -n "$IDENTITY" ]; then
     echo "→ Code signing with self-signed 'BSK V3 X HS Dev'"
-elif IDENTITY=$(first_match '"Basilisk Mac Dev"') && [ -n "$IDENTITY" ]; then
-    # Backwards-compat: existing users who already ran the old setup-cert.sh
-    # keep working without a re-grant. New installs get the new name.
-    echo "→ Code signing with legacy self-signed 'Basilisk Mac Dev'"
 else
     IDENTITY="-"
     echo "→ Ad-hoc code signing (run setup-cert.sh once to make permissions stick)"
@@ -99,22 +95,24 @@ if command -v dot_clean >/dev/null 2>&1; then
 fi
 find "$APP_DIR" -name '._*' -delete 2>/dev/null || true
 
-# Signature failures must be fatal. This used to end in `|| true`, which meant
-# a failed sign still printed "✓ Built" and handed the user an unsigned app —
-# macOS then treats it as a different binary and silently drops its
-# Accessibility / Input Monitoring grants, so remapped buttons stop working
-# with nothing in the log to explain why.
-set -o pipefail
-if ! codesign --force --deep --sign "$IDENTITY" "$APP_DIR" 2>&1 | grep -v "replacing existing signature"; then
-    # grep exits 1 when it filtered every line (the normal quiet success
-    # case), so re-verify rather than trusting the pipeline's status.
-    if ! codesign --verify --deep "$APP_DIR" 2>/dev/null; then
-        echo "✗ Code signing FAILED — not writing a build you can't run." >&2
-        echo "  The app would launch but lose its TCC permissions (buttons would stop working)." >&2
-        exit 1
-    fi
+# Signature failures must be fatal: an unsigned or wrongly signed app loses
+# its Accessibility / Input Monitoring grants, so remapped buttons stop
+# working with nothing in the log to explain why.
+if ! SIGN_OUT=$(codesign --force --deep --sign "$IDENTITY" "$APP_DIR" 2>&1); then
+    echo "$SIGN_OUT" >&2
+    echo "✗ Code signing FAILED — not writing a build you can't run." >&2
+    exit 1
 fi
-set +o pipefail
+if ! codesign --verify --deep --strict "$APP_DIR" 2>/dev/null; then
+    echo "✗ Signature does not verify — not writing a build you can't run." >&2
+    exit 1
+fi
+# Check it is the identity we picked, not just some valid signature.
+if [ "$IDENTITY" = "$RELEASE_CERT_SHA1" ] \
+   && ! codesign -d -r- "$APP_DIR" 2>&1 | /usr/bin/grep -qi "$RELEASE_CERT_SHA1"; then
+    echo "✗ App is not signed by the release certificate." >&2
+    exit 1
+fi
 echo "→ Signature verified"
 
 echo

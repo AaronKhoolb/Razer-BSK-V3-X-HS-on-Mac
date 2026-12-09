@@ -12,20 +12,16 @@
 "Power" = "电量";
 
 /* ─── Section subtitles (shown in the pane header) ─────────────── */
-"Polling rate" = "轮询率";
 
 /* ─── Sidebar footnote (BT-only mode) ─────────────────────────── */
-"Plug in the dongle for polling rate and idle sleep." = "接入 HyperSpeed 接收器可配置轮询率与休眠时间。";
 
 /* ─── Bluetooth banner ─────────────────────────────────────────── */
-"Connected over Bluetooth — idle-sleep needs the dongle." = "已通过蓝牙连接 — 休眠时间需接入 HyperSpeed 接收器。";
 "Battery" = "电量";
 /* "DPI stages" is defined once in the section-subtitles block above. */
 
 /* ─── Connection pill ─────────────────────────────────────────── */
 "Disconnected" = "未连接";
 "Bluetooth" = "蓝牙";
-"Connected" = "已连接";
 
 /* ─── Sensitivity pane ────────────────────────────────────────── */
 "DPI" = "DPI";
@@ -52,10 +48,8 @@
 /* HUD title (DPIStageHUD) — distinct from the "Battery at %lld%%." strings
    further down, which are the low-battery notification body. */
 "Battery %lld%%" = "电量 %lld%%";
-"1× AA. macOS refreshes the reading every ~30 s." = "1 节 AA 电池，macOS 大约每 30 秒刷新一次读数。";
 "1× AA. Smoothed over 30 min to hide AA voltage recovery." = "1 节 AA 电池。读数在 30 分钟窗口内平滑处理，避免 AA 电压恢复带来的跳变。";
 "Idle sleep" = "休眠时间";
-"Requires the HyperSpeed dongle." = "需要 HyperSpeed 接收器。";
 "Mouse reports %lld min — firmware may ignore custom idle time." = "鼠标当前报告为 %lld 分钟——固件可能未采纳自定义休眠时间。";
 "1 min" = "1 分钟";
 "15 min" = "15 分钟";
@@ -69,15 +63,12 @@
 "Firmware" = "固件版本";
 "Serial" = "序列号";
 "Connection" = "连接方式";
-"Offline" = "未连接";
 "HyperSpeed dongle (2.4 GHz)" = "HyperSpeed 接收器 (2.4 GHz)";
-"Dongle only" = "仅接收器可用";
 "Launch at login" = "登录时启动";
 "Show settings.json" = "显示 settings.json";
 "Show log" = "显示日志";
 "Quit" = "退出";
 "Re-read onboard settings" = "重新读取鼠标内置设置";
-"Re-read battery" = "重新读取电量";
 "Mouse not connected" = "鼠标未连接";
 /* Shown once, as a HUD, when we detect the mouse arrived still latched into
    Synapse's driver mode (side buttons emit nothing macOS can see) and we've
@@ -309,6 +300,8 @@
 "Import profile" = "导入配置";
 "Export failed" = "导出失败";
 "Import failed" = "导入失败";
+"Profile imported" = "配置已导入";
+"Buttons set to run a command or open a file were cleared, for safety. Set them again if you need them." = "为了安全，设为运行命令或打开文件的按键已被清除，需要的话请重新设置。";
 "No active profile to export." = "当前没有可导出的配置。";
 "This file uses profile format v%lld, newer than what this app understands." = "文件使用的是版本 v%lld 的配置格式，此版本超出本应用支持范围。";
 "This file was exported by \"%@\", not by BSK V3 X HS." = "此文件由 “%@” 导出，并非 BSK V3 X HS 的配置文件。";
@@ -344,7 +337,6 @@
 "Remove this stage" = "移除此档位";
 
 /* ─── Reporting pane (new copy) ───────────────────────────────── */
-"Bluetooth is capped at ~125 Hz on macOS. Connect via the 2.4 GHz dongle for 500 or 1000 Hz." = "蓝牙下 macOS 会将轮询率限制在约 125 Hz。要用 500 或 1000 Hz 请接入 2.4 GHz 接收器。";
 
 /* ─── Low-battery notification (multi-drop copy) ──────────────── */
 
@@ -382,7 +374,7 @@
 
 /* Permissions */
 "Input Monitoring permission required" = "需要输入监控权限";
-"Without it the app can't talk to the mouse over the dongle." = "没有这项权限，App 无法通过接收器和鼠标通信。";
+"Without it the app can't reach the mouse through the dongle." = "没有这项权限，App 无法通过接收器和鼠标通信。";
 "Grant Input Monitoring" = "授予输入监控权限";
 "Then turn on BSK V3 X HS in the System Settings page that opens. If it is already on, turn it off and on again. The app picks up the change by itself." = "然后在打开的系统设置页面里打开 BSK V3 X HS。如果已经是打开的，请关掉再重新打开。App 会自动识别，不用手动重启。";
 
@@ -504,3 +496,15 @@
 "command not supported by device" = "设备不支持此命令";
 "device reported failure" = "设备报告失败";
 "mouse asleep or unreachable" = "鼠标已休眠或无法连接";
+
+/* 0.6.3 */
+"Report rate is shown when the dongle is connected." = "接入接收器后会显示轮询率。";
+"Needs the dongle." = "需要接入接收器。";
+"On Bluetooth the mouse runs at about 125 Hz; the dongle allows 500 and 1000 Hz." = "蓝牙下鼠标约为 125 Hz；接入接收器可用 500 和 1000 Hz。";
+"Low Power Mode needs the dongle. The warning and LED dim work on any connection." = "低功耗模式需要接入接收器。低电量提醒和调暗灯光在任何连接下都可用。";
+"Re-read battery, serial and DPI" = "重新读取电量、序列号和 DPI";
+"On Bluetooth, Hypershift, Turbo and the DPI button's binding are saved here and written to the mouse the next time the dongle is connected." = "蓝牙下，Hypershift、连点和 DPI 键的设置会先保存在这里，下次接入接收器时写入鼠标。";
+"Profile %lld" = "配置 %lld";
+"Space" = "空格";
+"Return" = "回车";
+"Tab" = "Tab";

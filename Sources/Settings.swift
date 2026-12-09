@@ -587,8 +587,9 @@ final class SettingsStore: ObservableObject {
     /// Add a decoded profile from an export file as a NEW profile — never
     /// overwrites existing state. Renames on collision so a duplicate name
     /// doesn't confuse the picker. Returns the new profile's id.
+    /// `removedLaunches` counts button bindings dropped by `sanitizedForImport`.
     @discardableResult
-    func importProfile(from data: Data) throws -> UUID {
+    func importProfile(from data: Data) throws -> (id: UUID, removedLaunches: Int) {
         let wrapper = try JSONDecoder().decode(ProfileExport.self, from: data)
         // Version gate: newer files may carry fields we don't understand.
         // Rejecting up front beats silently dropping the unknown bits.
@@ -609,6 +610,9 @@ final class SettingsStore: ObservableObject {
         // apps the importer might not even own is a surprising side effect.
         // Clear on import; the user can re-add on their own machine.
         new.triggerBundleIDs = []
+        // A shared file must not be able to bind a button to a shell command
+        // or a local file: drop those, keep web links.
+        let removed = new.settings.buttons.sanitizeForImport()
         // Rename on collision: Finder-style " (2)" suffix, incremented.
         var candidate = new.name
         var n = 2
@@ -620,7 +624,7 @@ final class SettingsStore: ObservableObject {
         file.profiles.append(new)
         file.activeID = new.id
         save()
-        return new.id
+        return (new.id, removed)
     }
 
     enum ImportExportError: Error, LocalizedError {

@@ -101,13 +101,6 @@ struct MainView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
                         InputMonitoringGate()
-                        // Banner only appears on the Power pane over BT so
-                        // users understand *why* the Idle-sleep card is
-                        // locked. Every other visible pane on BT works
-                        // fully — the banner would be noise.
-                        if status.connection == .bluetooth && selection == .power {
-                            BluetoothBanner()
-                        }
                         switch selection {
                         case .sensitivity: SensitivityPane(dpi: $draft.dpi)
                         case .reporting:   ReportingPane(hz: $draft.pollRateHz)
@@ -361,7 +354,7 @@ private struct Sidebar: View {
                     Image(systemName: "info.circle")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
-                    Text("Plug in the dongle for polling rate and idle sleep.")
+                    Text("Report rate is shown when the dongle is connected.")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -609,29 +602,4 @@ private struct DetailHero: View {
         .padding(.horizontal, 26).padding(.top, 22).padding(.bottom, 12)
     }
 }
-
-// ─── Bluetooth notice ────────────────────────────────────────────────
-
-/// One-line notice shown only on the Power pane over BT, where the
-/// Idle-sleep card is dimmed. Native `Label` + secondary text — the same
-/// shape macOS System Settings uses for "this needs something else"
-/// hints. No glass tile, no two-column feature matrix.
-private struct BluetoothBanner: View {
-    var body: some View {
-        Label {
-            Text("Connected over Bluetooth — idle-sleep needs the dongle.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-        } icon: {
-            Image(systemName: "info.circle")
-                .foregroundStyle(.secondary)
-                .font(.system(size: 12))
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-// (DongleLockOverlay was removed — sidebar now filters out dongle-only
-// panes over BT so the "locked pane" state is unreachable and its
-// modifier was dead code.)
 

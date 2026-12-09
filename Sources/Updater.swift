@@ -143,7 +143,8 @@ final class Updater: ObservableObject {
 
     private func download(_ release: Release) async throws -> URL {
         let (tmpZip, resp) = try await URLSession.shared.download(from: release.zipURL)
-        guard (resp as? HTTPURLResponse).map({ $0.statusCode == 200 }) ?? true else {
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
+            try? FileManager.default.removeItem(at: tmpZip)
             throw UpdateError("download returned HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)")
         }
         let work = FileManager.default.temporaryDirectory
@@ -158,11 +159,13 @@ final class Updater: ObservableObject {
             throw error
         }
         try? FileManager.default.removeItem(at: tmpZip)
-        let name = Bundle.main.bundleURL.lastPathComponent
-        let app = work.appendingPathComponent(name)
-        guard FileManager.default.fileExists(atPath: app.path) else {
+        // The one .app in the zip, whatever the running copy is named (the
+        // user may have renamed it in Finder).
+        let apps = (try? FileManager.default.contentsOfDirectory(at: work, includingPropertiesForKeys: nil))?
+            .filter { $0.pathExtension == "app" } ?? []
+        guard apps.count == 1, let app = apps.first else {
             try? FileManager.default.removeItem(at: work)
-            throw UpdateError("\(name) not found in the downloaded zip")
+            throw UpdateError("expected one .app in the downloaded zip, found \(apps.count)")
         }
         return app
     }

@@ -5,9 +5,10 @@ import IOKit.ps
 
 /// Read the battery percentage macOS has cached for a Bluetooth HID mouse.
 ///
-/// Over the 2.4 GHz dongle we go through Razer's vendor protocol — over
-/// Bluetooth that protocol isn't exposed, so we lean on the value macOS
-/// itself already publishes for the paired device. Which registry entry
+/// Over the 2.4 GHz dongle battery comes from Razer's vendor protocol; the
+/// Bluetooth vendor channel has no battery command, so over Bluetooth we
+/// use GATT (GATTBattery) and the value macOS itself publishes for the
+/// paired device. Which registry entry
 /// holds the value depends on the driver stack and the macOS version:
 /// sometimes on the `AppleDeviceManagementHIDEventService`, sometimes on an
 /// `IOBluetoothHIDDriver`, sometimes on the `IOBluetoothDevice` parent, and

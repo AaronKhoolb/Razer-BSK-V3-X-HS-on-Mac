@@ -109,9 +109,9 @@ func keyDisplayString(_ code: UInt16) -> String {
     // See `keyBadgeLabel` above — same localization reasoning.
     case kVK_Home:          return String(localized: "Home")
     case kVK_End:           return String(localized: "End")
-    case kVK_Space:         return "Space"
-    case kVK_Return:        return "Return"
-    case kVK_Tab:           return "Tab"
+    case kVK_Space:         return String(localized: "Space")
+    case kVK_Return:        return String(localized: "Return")
+    case kVK_Tab:           return String(localized: "Tab")
     case kVK_Escape:        return "Esc"
     case kVK_Delete:        return "⌫"
     case kVK_ForwardDelete: return "⌦"
